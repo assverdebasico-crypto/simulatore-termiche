@@ -95,12 +95,13 @@ print('griglia lontana...')
 Hf, SEAf, XXf, YYf = build_grid(FAR, 0.05, 4.0, 400.0, 200)
 print('  quota min/max', Hf.min(), Hf.max())
 
+import base64
 def save_u16(path, h):
     v = np.clip(np.round((h + 500.0) * 10.0), 0, 65535).astype('<u2')
-    v.tofile(path)
+    open(path, 'w').write(base64.b64encode(v.tobytes()).decode())
 
-save_u16(f'{OUT}/terrain_near.bin', Hn)
-save_u16(f'{OUT}/terrain_far.bin', Hf)
+save_u16(f'{OUT}/terrain_near.b64.txt', Hn)
+save_u16(f'{OUT}/terrain_far.b64.txt', Hf)
 
 # ---------------------------------------------------------------- pendenza / esposizione
 gy, gx = np.gradient(Hn.astype(np.float64), NEAR['dx'])
@@ -506,7 +507,7 @@ img.resize((2048, int(round(2048 * H_N / W_N))), Image.LANCZOS).save(f'{OUT}/ter
 gx_px = ((np.arange(NEAR['nx'])) * NEAR['dx'] / EXT_X * W_N).clip(0, W_N - 1).astype(int)
 gy_px = ((EXT_Y - np.arange(NEAR['ny']) * NEAR['dx']) / EXT_Y * H_N).clip(0, H_N - 1).astype(int)
 lc = cls_n[np.ix_(gy_px, gx_px)].astype(np.uint8)
-lc.tofile(f'{OUT}/landcover_near.bin')
+open(f'{OUT}/landcover_near.b64.txt', 'w').write(base64.b64encode(lc.tobytes()).decode())
 print('copertura:', {k: int((lc == v).sum()) for k, v in
       dict(sea=SEA, beach=BEACH, town=TOWN, crop=CROP, grass=GRASS, scrub=SCRUB, wood=WOOD, rock=ROCK, gravel=GRAVEL, road=ROAD).items()})
 
@@ -660,9 +661,9 @@ for lid, name, lat, lon in [('letojanni', 'Spiaggia di Letojanni', dms(37, 52, 4
 meta = {
     'version': 1,
     'origin': sites['origin'],
-    'near': dict(NEAR, file='terrain_near.bin', landcover='landcover_near.bin', tex4k='terrain_near_4k.webp',
+    'near': dict(NEAR, file='terrain_near.b64.txt', landcover='landcover_near.b64.txt', tex4k='terrain_near_4k.webp',
                  tex2k='terrain_near_2k.webp', map='map_near.webp', texW=W_N, texH=H_N),
-    'far': dict(FAR, file='terrain_far.bin', tex='terrain_far.webp', texW=W_F, texH=H_F),
+    'far': dict(FAR, file='terrain_far.b64.txt', tex='terrain_far.webp', texW=W_F, texH=H_F),
     'encoding': 'uint16 LE, h = v/10 - 500 m; righe da sud a nord, colonne da ovest a est',
     'classes': ['mare', 'spiaggia', 'paese', 'coltivi', 'prato', 'macchia', 'bosco', 'roccia', 'greto', 'strada', 'ferrovia', 'decollo'],
     'credits': ['Copernicus DEM GLO-30 © DLR e.V. 2010-2014 e © Airbus Defence and Space GmbH 2014-2018, fornito nell\'ambito di COPERNICUS dall\'Unione Europea e dall\'ESA',

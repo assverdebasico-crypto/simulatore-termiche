@@ -94,9 +94,12 @@ export class Terrain {
 async function fetchBin(url, onProgress) {
   const r = await fetch(url);
   if (!r.ok) throw new Error('Impossibile caricare ' + url);
-  const b = await r.arrayBuffer();
+  const txt = (await r.text()).trim();
+  const bin = atob(txt);
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
   onProgress && onProgress();
-  return b;
+  return u8.buffer;
 }
 
 export async function loadTerrain(base, onProgress) {

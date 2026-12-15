@@ -214,6 +214,8 @@ export class GliderMesh {
   setPov(on) {
     this.head.visible = !on;
     this.torso.visible = !on;
+    this.armL.visible = !on;
+    this.armR.visible = !on;
   }
 
   // aggiorna posa da stato di volo (coordinate locali -> three.js)
