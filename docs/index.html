@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Simulatore Termiche · Letojanni</title>
+<meta name="description" content="Simulatore 3D di volo in parapendio: Gallodoro, Monte Veneretta, atterraggio a Letojanni.">
+<meta name="theme-color" content="#0b1622">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Termiche">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="labels"></div>
+
+<div id="hud" class="hidden">
+  <div class="hud-tl">
+    <div class="big"><span id="h-alt">0</span><small>m</small></div>
+    <div class="sub">suolo <b id="h-agl">0</b> m</div>
+  </div>
+  <div class="hud-tc" id="h-vbox">
+    <div class="vbar"><div id="h-vbar"></div><i></i></div>
+    <div class="big"><span id="h-vario">0.0</span><small>m/s</small></div>
+  </div>
+  <div class="hud-tr">
+    <div><b id="h-time">12:00</b> · <span id="h-sun"></span></div>
+    <div><b id="h-gs">0</b> km/h suolo · <b id="h-as">0</b> aria</div>
+    <div><b id="h-hdg">0°</b> · eff. <b id="h-glide">–</b></div>
+  </div>
+  <div class="hud-bl">
+    <div class="ctl">
+      <div class="brk"><div id="h-bl"></div></div>
+      <div class="brk"><div id="h-br"></div></div>
+      <div class="acc"><div id="h-bar"></div></div>
+    </div>
+    <div class="cam" id="h-cam"></div>
+  </div>
+  <div class="hud-lz">
+    <div class="lzrow"><span class="arrow" id="h-lzarrow">▲</span> atterraggio <b id="h-lz">–</b></div>
+    <div class="lzrow">efficienza che serve <b id="h-lzneed">–</b></div>
+  </div>
+</div>
+<canvas id="minimap" class="hidden"></canvas>
+<div id="map-full" class="hidden"><canvas id="map-canvas"></canvas><div class="map-hint">M o tocca per chiudere</div></div>
+
+<div id="touch" class="hidden">
+  <div id="t-left" class="tbtn side left"><span>freno<br>sinistro</span></div>
+  <div id="t-right" class="tbtn side right"><span>freno<br>destro</span></div>
+  <div id="t-bar" class="tbtn bar"><span>acceleratore</span></div>
+  <div class="tsmall">
+    <button id="t-pause" aria-label="Pausa">II</button>
+    <button id="t-cam" aria-label="Vista">◎</button>
+    <button id="t-map" aria-label="Mappa">▦</button>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<div id="menu" class="panel side hidden">
+  <h1>Simulatore termiche</h1>
+  <div class="subtitle">Gallodoro · Monte Veneretta · spiaggia di Letojanni <span id="version"></span></div>
+  <section>
+    <label>Decollo</label>
+    <div class="chips" id="m-to"></div>
+    <div class="chips small" id="m-dir"></div>
+  </section>
+  <section>
+    <label>Vela</label>
+    <div class="chips" id="m-wing"></div>
+    <canvas id="m-polar"></canvas>
+    <div class="note" id="m-wingnote"></div>
+  </section>
+  <section>
+    <label>Giorno e ora</label>
+    <div class="row"><input type="date" id="m-date"><b id="m-timelbl">12:00</b></div>
+    <input type="range" id="m-time" min="300" max="1260" step="5">
+    <div class="note" id="m-sun"></div>
+  </section>
+  <section>
+    <label>Vento <span class="hint">(per ora uniforme)</span></label>
+    <div class="row"><select id="m-wdir"></select><input type="range" id="m-wspd" min="0" max="30" step="1"><span id="m-wlbl">calmo</span></div>
+  </section>
+  <section>
+    <label>Grafica</label>
+    <div class="chips small" id="m-q"></div>
+  </section>
+  <button id="m-go" class="go">Decolla</button>
+  <div class="keys">
+    <span><kbd>←</kbd><kbd>→</kbd> o <kbd>A</kbd><kbd>D</kbd> freni (tieni = virata più stretta)</span>
+    <span><kbd>↓</kbd>/<kbd>S</kbd> entrambi · <kbd>↑</kbd>/<kbd>W</kbd> acceleratore</span>
+    <span><kbd>C</kbd> vista · <kbd>M</kbd> mappa · <kbd>P</kbd> pausa · <kbd>R</kbd> rivola · <kbd>K</kbd> suono · <kbd>T</kbd>/<kbd>Y</kbd> ora ±15'</span>
+  </div>
+  <div class="credits">Terreno: Copernicus DEM GLO-30 (© DLR, Airbus DS, ESA/UE) · Mappa: © OpenStreetMap contributors</div>
+</div>
+
+<div id="pause" class="panel center hidden">
+  <h2>Pausa</h2>
+  <div class="btns">
+    <button id="p-resume" class="go">Riprendi</button>
+    <button id="p-restart">Ricomincia</button>
+    <button id="p-menu">Menu</button>
+  </div>
+</div>
+
+<div id="debrief" class="panel center hidden">
+  <h2 id="d-verdict" class="verdict"></h2>
+  <canvas id="d-profile"></canvas>
+  <div class="grid" id="d-stats"></div>
+  <div class="btns">
+    <button id="d-again" class="go">Rivola</button>
+    <button id="d-map">Mappa e traccia</button>
+    <button id="d-menu">Menu</button>
+  </div>
+</div>
+
+<div id="loading">
+  <div class="lbox">
+    <div class="ltitle">Simulatore termiche</div>
+    <div id="lmsg">Avvio…</div>
+    <div class="lbar"><div id="lbarfill"></div></div>
+  </div>
+</div>
+<noscript>Serve JavaScript e WebGL2.</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

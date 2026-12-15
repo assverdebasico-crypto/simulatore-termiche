@@ -1,0 +1,53 @@
+{
+ "version": 1,
+ "origin": {
+  "lat": 37.879,
+  "lon": 15.3065,
+  "kx": 87976.54882230486,
+  "ky": 110994.19496670304
+ },
+ "near": {
+  "nx": 592,
+  "ny": 524,
+  "dx": 30.0,
+  "x0": -9900.0,
+  "y0": -7200.0,
+  "file": "terrain_near.bin",
+  "landcover": "landcover_near.bin",
+  "tex4k": "terrain_near_4k.webp",
+  "tex2k": "terrain_near_2k.webp",
+  "map": "map_near.webp",
+  "texW": 4096,
+  "texH": 3625
+ },
+ "far": {
+  "nx": 425,
+  "ny": 298,
+  "dx": 250.0,
+  "x0": -46000.0,
+  "y0": -36500.0,
+  "file": "terrain_far.bin",
+  "tex": "terrain_far.webp",
+  "texW": 2048,
+  "texH": 1435
+ },
+ "encoding": "uint16 LE, h = v/10 - 500 m; righe da sud a nord, colonne da ovest a est",
+ "classes": [
+  "mare",
+  "spiaggia",
+  "paese",
+  "coltivi",
+  "prato",
+  "macchia",
+  "bosco",
+  "roccia",
+  "greto",
+  "strada",
+  "ferrovia",
+  "decollo"
+ ],
+ "credits": [
+  "Copernicus DEM GLO-30 © DLR e.V. 2010-2014 e © Airbus Defence and Space GmbH 2014-2018, fornito nell'ambito di COPERNICUS dall'Unione Europea e dall'ESA",
+  "Dati cartografici © OpenStreetMap contributors (ODbL)"
+ ]
+}
