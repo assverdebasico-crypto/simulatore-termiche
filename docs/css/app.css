@@ -303,8 +303,8 @@ body.touch .coach { top: 120px; font-size: 14px; }
 #school.trial .sc-tbtns { display: flex; }
 .sc-tbtns button { min-width: 54px; height: 38px; border-radius: 10px; border: 1px solid var(--line); background: var(--glass); color: var(--txt); font: 800 13px system-ui; touch-action: none; }
 .sc-tbtns button.active { background: rgba(255,159,90,0.35); border-color: #ff9f5a; }
-.cbar .ghost { position: absolute; left: -1px; right: -1px; height: 6px; border: 2px solid rgba(255,255,255,0.95); border-radius: 3px; box-shadow: 0 0 8px rgba(255,255,255,0.6); }
-.cbar .ghost.ok { border-color: #6cff9e; box-shadow: 0 0 8px rgba(108,255,158,0.7); }
+.cbar .ghost.acc { position: absolute; left: -1px; right: -1px; height: 6px; border: 2px solid rgba(255,255,255,0.95); border-radius: 3px; box-shadow: 0 0 8px rgba(255,255,255,0.6); }
+.cbar .ghost.acc.ok { border-color: #6cff9e; box-shadow: 0 0 8px rgba(108,255,158,0.7); }
 .cbar .ghost.acc { top: auto; }
 .sc-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
 .sc-card { position: relative; text-align: left; background: rgba(255,255,255,0.06); color: var(--txt); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; }
@@ -348,3 +348,47 @@ body.sctrial.touch .cbar.acc { top: 64px; height: calc(24vh - 10px); bottom: aut
   .sc-card { padding: 7px 9px; } .sc-card b { font-size: 13.5px; } .sc-card small { font-size: 11px; }
   #sc-list { padding: 10px 14px; }
 }
+/* ---------------- comandi a schermo: maniglie dei freni impugnate coi guanti, uguali ai due lati ---------------- */
+.cbar.brake { --hw: 58px; --hh: calc(var(--hw) * 1.17); width: 64px; top: 100px; bottom: 236px; }
+.cbar.brake.left, .cbar.brake.right { top: 100px; }
+.cbar .cbox { position: relative; flex: 1; width: 100%; min-height: 60px; background: linear-gradient(90deg, rgba(10,20,32,0.15), rgba(10,20,32,0.45), rgba(10,20,32,0.15));
+  border: 1px solid rgba(255,255,255,0.18); border-radius: 14px; }
+.cbar.brake .track { position: absolute; left: 0; right: 0; top: calc(var(--hh) * 0.42); bottom: calc(var(--hh) * 0.58); min-height: 0; width: auto;
+  background: none; border: 0; border-radius: 0; overflow: visible; }
+.cbar .bline { position: absolute; left: 50%; width: 2px; margin-left: -1px; top: calc(var(--hh) * -0.42 - 2px); height: calc(var(--v, 0) * 100% + var(--hh) * 0.42 - 4px);
+  background: linear-gradient(#fff, #d9d4c8); box-shadow: 0 0 2px rgba(0,0,0,0.6); }
+.cbar .hand { position: absolute; left: 50%; width: var(--hw); height: var(--hh); top: calc(var(--v, 0) * 100%); transform: translate(-50%, -42%); pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(0,0,0,0.55)); }
+.cbar .hand svg { width: 100%; height: 100%; display: block; }
+.cbar .hand.ghost { opacity: 0.5; filter: drop-shadow(0 0 4px #fff) grayscale(1) brightness(2.2); z-index: 2; }
+.cbar .hand.ghost.ok { filter: drop-shadow(0 0 6px #6cff9e) grayscale(1) brightness(1.4) sepia(1) hue-rotate(70deg) saturate(4); opacity: 0.6; }
+.cbar.brake .mk { border-top-color: rgba(255,255,255,0.35); }
+.cbar.brake .mk em { right: 2px; top: -12px; }
+.cbar.brake .stallz { bottom: calc(var(--hh) * -0.58); border-radius: 0 0 13px 13px; }
+.cbar.active .cbox { border-color: rgba(124,196,255,0.9); }
+.cbar.acc { left: calc(max(10px, env(safe-area-inset-left)) + 17px); bottom: 64px; height: 150px; top: auto; width: 30px; }
+.hud-bl { left: calc(max(12px, env(safe-area-inset-left)) + 60px); }
+body.touch .cbar.brake { --hw: min(11vw, 84px); width: 13vw; max-width: 112px; top: 64px; bottom: 58px; }
+body.touch .cbar.brake.left { top: 64px; }
+body.touch .cbar.acc { left: calc(13vw + 18px); top: auto; bottom: 8px; height: 34vh; width: 42px; max-width: none; }
+body.sctrial .cbar.brake { bottom: calc(var(--scb, 250px) + 22px); top: 112px; }
+body.sctrial .cbar.acc { left: calc(max(10px, env(safe-area-inset-left)) + 74px); bottom: calc(var(--scb, 250px) + 22px); height: 96px; }
+body.sctrial.touch .cbar.brake, body.sctrial.touch .cbar.brake.left { top: 64px; bottom: calc(var(--scb, 200px) + 6px); }
+body.sctrial.touch .cbar.acc { left: calc(13vw + 18px); top: 110px; bottom: auto; height: calc(100vh - var(--scb, 200px) - 130px); }
+#m-voice { flex: 1; min-width: 0; font-size: 12.5px; padding: 4px 6px; }
+/* prova guidata: trasferimento dal decollo alla zona delle manovre */
+.sc-zone { flex: 2; min-width: 0; font-size: 13px; color: #cfefff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-zone b { color: #fff; }
+#sc-go { padding: 6px 12px; font-size: 13px; margin: 0; width: auto; }
+#sc-go:disabled { opacity: 0.4; cursor: default; }
+#school.transfer .sc-mid, #school.transfer #sc-pips, #school.transfer #sc-views, #school.transfer #sc-pip,
+#school.transfer #sc-speeds, #school.transfer .sc-tbtns { display: none; }
+#school.transfer .sc-top { top: 88px; left: 50%; right: auto; transform: translateX(-50%); width: min(900px, calc(100vw - 300px)); }
+body.touch #school.transfer .sc-top { top: 116px; width: calc(100vw - 30vw); }
+body.touch #school.transfer .sc-bottom { top: 168px; }
+#school.transfer .sc-title span { display: none; }
+#sc-result .btns { flex-wrap: wrap; } #sc-result .btns button { flex: 1 1 40%; }
+#school.transfer .sc-bottom { display: block; top: 146px; bottom: auto; left: 50%; right: auto; transform: translateX(-50%); width: min(720px, 70vw); padding: 6px 12px; }
+#school.transfer .sc-bottom #sc-canvas, #school.transfer .sc-bottom .sc-row { display: none; }
+#school.transfer .sc-say { min-height: 0; font-size: 14.5px; padding: 0; }
+#school.transfer .sc-say:empty { display: none; }

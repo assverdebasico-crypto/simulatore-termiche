@@ -24,9 +24,9 @@ await page.evaluate(([w, mode]) => {
   const inp = S.input, orig = inp.update.bind(inp);
   inp.update = (dt) => {
     const s = orig(dt);
-    if (!sc.trial) return s;
+    if (!sc.inManeuver()) return s;
     const f = S.flight, t = f.t - sc.trial.t0;
-    const F = sc.rec.frames, g = F[Math.min(F.length - 1, Math.max(0, Math.round(t * 60)))];
+    const F = sc.man.frames, g = F[Math.min(F.length - 1, Math.max(0, Math.round(t * 60)))];
     for (const k of ['bL', 'bR', 'ws', 'bar', 'aL', 'aR', 'bB']) s[k] = g[k] || 0;
     if (mode === 'sbaglia') { s.bL = Math.min(1, s.bL * 0.3); s.bR = Math.min(1, s.bR * 0.3); }
     if (!!g.earsOn !== !!f.earsOn) f.toggleEars();
@@ -34,8 +34,22 @@ await page.evaluate(([w, mode]) => {
   };
   sc.pip = false; sc.syncButtons();
   sc.startTrial();
-  S.st.speed = 3;
 }, [which, mode]);
+await page.waitForTimeout(2500);
+await page.screenshot({ path: `${out}_${which}_decollo.png` });
+await page.evaluate(() => {
+  const S = window.__sim, sc = S.school, f = S.flight;
+  // portato in quota sopra la zona (come dopo trasferimento e termiche)
+  f.x = 1500; f.y = -500; f.z = 1250;
+  S.st.speed = 1;
+});
+await page.waitForTimeout(2500);
+await page.screenshot({ path: `${out}_${which}_zona.png` });
+await page.evaluate(() => {
+  const S = window.__sim, sc = S.school;
+  sc.beginManeuver();
+  S.st.speed = 3;
+});
 await page.waitForTimeout(6000);
 await page.screenshot({ path: `${out}_${which}_${mode}_mid.png` });
 const st0 = await page.evaluate(() => { const f = window.__sim.flight; return { t: f.t, mode: f.mode, phi: f.phi * 57.3, z: f.z, st: window.__sim.st.mode, trial: !!window.__sim.st.trial }; });

@@ -26,8 +26,7 @@ import { Satellite } from './satellite.js';
 import { ObstacleField, WakeOverlay } from './turbulence.js';
 import { loadBuildings, buildBuildingMeshes } from './buildings.js';
 import { Instructor } from './instructor.js';
-import { School } from './school.js';
-import { calmAtmo } from './schoolsim.js';
+import { School, ZONE } from './school.js';
 
 const VERSION = 'tappa 3½ · v3.5';
 const INC = { off: 0, real: 1, severi: 1.5 };
@@ -272,7 +271,7 @@ async function main() {
     if (!quiet) hud.toast(k === 1 ? 'velocità normale' : `tempo ×${k}`, 'info', 900);
   };
   const stepSpeed = (d) => {
-    if (st.mode !== 'flight' || st.trial) return;
+    if (st.mode !== 'flight' || school.inManeuver()) return;
     const i = Math.max(0, Math.min(SPEEDS.length - 1, SPEEDS.indexOf(st.speed) + d));
     if (d > 0 && flight.agl < 60) { hud.toast('Sotto 60 m dal suolo il tempo resta normale', 'warn', 1400); return; }
     setSpeed(SPEEDS[i]);
@@ -334,7 +333,7 @@ async function main() {
   const toMenu = () => {
     if (school && school.active) { school.exit(); return; }
     st.mode = 'menu'; st.paused = false; st.trial = null; st.trialDone = false;
-    flight.atmo = atmo;
+    flight.atmo = atmo; map.zone = null;
     coach.reset();
     hideDebrief(); showPause(false); map.toggleFull(false);
     hud.show(false); cockpit.show(false); map.toggleMini(false);
@@ -359,7 +358,7 @@ async function main() {
     dayPanel.open();
   };
   input.on('camera', () => { if (st.mode === 'flight') hud.toast(MODE_LABEL[rig.cycle()], 'info', 1200); });
-  input.on('map', () => { if (st.mode !== 'menu' && st.mode !== 'school' && !st.trial) map.toggleFull(); });
+  input.on('map', () => { if (st.mode !== 'menu' && st.mode !== 'school' && !school.inManeuver()) map.toggleFull(); });
   input.on('minimap', () => { if (st.mode !== 'menu') map.toggleMini(); });
   input.on('pause', () => {
     if (dayPanel.isOpen()) { dayPanel.close(); return; }
@@ -367,7 +366,7 @@ async function main() {
     if (st.trialDone) return;
     if (st.mode === 'flight') setPause(!st.paused);
   });
-  input.on('day', () => { if (st.mode === 'school' || st.trial) return; if (dayPanel.isOpen()) dayPanel.close(); else openDay(); });
+  input.on('day', () => { if (st.mode === 'school' || school.inManeuver()) return; if (dayPanel.isOpen()) dayPanel.close(); else openDay(); });
   input.on('restart', () => {
     if (st.trial) school.startTrial();
     else if (st.mode !== 'menu' && st.mode !== 'school') startFlight(menu.cfg);
@@ -392,7 +391,7 @@ async function main() {
   input.on('rewind', rewind);
   input.on('faster', () => stepSpeed(1));
   input.on('slower', () => stepSpeed(-1));
-  input.on('speed1', () => { if (st.mode === 'flight' && !st.trial) setSpeed(1); });
+  input.on('speed1', () => { if (st.mode === 'flight' && !school.inManeuver()) setSpeed(1); });
   input.on('lookReset', () => rig.resetLook());
   input.on('fov', () => {
     const i = (FOVS.indexOf(menu.cfg.fov) + 1) % FOVS.length;
@@ -447,7 +446,10 @@ async function main() {
   $('t-ears').onclick = () => { if (st.mode === 'flight') flight.toggleEars(); };
   $('t-res').onclick = () => input.fire('reserve');
   flight.on('landed', (r) => {
-    if (st.trial) { school.endTrial('landed'); return; }
+    if (st.trial) {
+      if (school.inManeuver()) { school.endTrial('landed'); return; }
+      school.leaveForLanding(); st.trial = null; map.zone = null;
+    }
     st.mode = 'landed';
     coach.hide();
     vario.setPaused(true);
@@ -481,28 +483,40 @@ async function main() {
       ensureGlider(WINGS[menu.cfg.wing]);
       toMenu();
     },
-    startTrialFlight: (L, wing, spot, speed) => {
+    takeoff: () => ({ site: menu.takeoff, heading: menu.heading }),
+    // la prova guidata si vola dal decollo scelto nel menu, con la giornata vera
+    startTrialFlight: (L, wing) => {
+      st.trial = L; st.trialDone = false; flight.atmo = atmo;
+      vario.start(); setSpeed(1, true);
+      st.date = menu.cfg.date; st.minutes = menu.cfg.minutes;
+      prewarm();
       ensureGlider(wing);
-      flight.atmo = calmAtmo;
-      flight.reset(wing, { x: spot.x, y: spot.y, h: spot.z }, spot.heading);
-      flight.x = spot.x; flight.y = spot.y; flight.z = spot.z;
-      flight.incidents = 1; flight.seed = 4242;
-      st.trial = L; st.trialDone = false; st.mode = 'flight'; st.paused = false;
-      setSpeed(speed, true);
+      flight.reset(wing, menu.takeoff, menu.heading);
+      flight.incidents = INC[menu.cfg.incidents] ?? 1;
+      flight.seed = (Date.now() % 2147483646) + 1;
       coach.reset(); coach.setMode(menu.cfg.coach);
       document.querySelectorAll('.cbar .stallz').forEach((el) => { el.style.top = Math.round(wing.dyn.bStall * 100) + '%'; });
       cockpit.reset(); rig.mode = 'dietro'; rig.yawOff = 0; rig.pitchOff = 0; rig.dist = 24; rig.snap();
-      hud.show(false); hud.ctrls.classList.remove('hidden');
+      hideDebrief(); showPause(false); map.toggleFull(false);
       $('touch').classList.toggle('hidden', !isTouch);
+      $('labels').classList.remove('hidden');
+      st.mode = 'flight'; st.paused = false; st.t = 0;
       input.enabled = true; vario.setPaused(false);
+      map.zone = ZONE;
       return flight;
+    },
+    // durante il trasferimento la strumentazione di volo; durante la manovra solo comandi e spartito
+    setTrialHud: (transfer) => {
+      hud.show(transfer); cockpit.show(transfer); map.toggleMini(transfer);
+      hud.ctrls.classList.remove('hidden');
+      if (!transfer) setSpeed(1, true);
     },
     endTrialFlight: () => {
       st.trial = null; st.trialDone = false; flight.atmo = atmo;
-      setSpeed(1, true); input.enabled = false; hud.ctrls.classList.add('hidden'); $('touch').classList.add('hidden');
+      setSpeed(1, true); input.enabled = false; showFlightUi(false); hud.ctrls.classList.add('hidden'); $('touch').classList.add('hidden');
       st.mode = 'school'; st.paused = false; coach.hide();
     },
-    pauseTrial: () => { st.trialDone = true; st.paused = true; vario.setPaused(true); input.enabled = false; },
+    pauseTrial: (on) => { st.trialDone = on; st.paused = on; vario.setPaused(on); input.enabled = !on; },
     setTrialSpeed: (k) => { st.speed = k; },
   });
   $('m-school').onclick = () => { vario.start(); school.openList(); };
@@ -555,14 +569,14 @@ async function main() {
       if (st.shadowTimer <= 0) { st.shadowTimer = 1.0; renderer.shadowMap.needsUpdate = true; }
     }
     if (st.mode === 'flight' && running) {
-      if (st.trial && st.trial.trialInput) Object.assign(inp, st.trial.trialInput);
+      if (school.inManeuver() && st.trial.trialInput) Object.assign(inp, st.trial.trialInput);
       flight.step(sdt, inp);
       if (st.trial) school.updateTrial(flight);
       st.minutes += sdt / 60;
       st.sunTimer += sdt;
       if (st.sunTimer > 10) { st.sunTimer = 0; applyTime(); }
       st.warnTimer -= dt;
-      if (st.warnTimer < 0 && flight.state === 'flying' && !st.trial) {
+      if (st.warnTimer < 0 && flight.state === 'flying' && !school.inManeuver()) {
         st.warnTimer = 0.5;
         const d = lines.nearestDistance(flight.x, flight.y, flight.z + 4);
         if (d < 70) { hud.toast('Attenzione: cavi elettrici vicini!', 'bad', 1400); st.warnTimer = 2.5; }
@@ -597,22 +611,8 @@ async function main() {
         if (!school.trialCamera(flight, glider, dt)) rig.follow(flight, glider, dt);
       }
     }
-    // barre dei comandi e mirini prua/rotta
+    // comandi a schermo (guanti sulle maniglie)
     if (st.mode === 'flight') hud.controls(flight.input || inp);
-    if (st.mode === 'flight' && !st.trial) {
-      const P = new THREE.Vector3(flight.x, flight.z + 3, -flight.y);
-      const proj = (v) => {
-        const c = v.clone().applyMatrix4(camera.matrixWorldInverse);
-        if (c.z > -1) return null;
-        v.project(camera);
-        if (Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) return null;
-        return [(v.x * 0.5 + 0.5) * window.innerWidth, (-v.y * 0.5 + 0.5) * window.innerHeight];
-      };
-      camera.updateMatrixWorld();
-      const hp = P.clone().add(new THREE.Vector3(Math.sin(flight.psi) * 400, 0, -Math.cos(flight.psi) * 400));
-      const tp = P.clone().add(new THREE.Vector3(flight.vx * 25, flight.vz * 25, -flight.vy * 25));
-      hud.reticles(proj(hp), proj(tp));
-    } else hud.reticles(null, null);
     wakes.update(st.mode === 'menu' || st.mode === 'school' ? menu.takeoff.x : flight.x, st.mode === 'menu' || st.mode === 'school' ? menu.takeoff.y : flight.y);
 
     sky.update(dt, camera);
@@ -621,7 +621,7 @@ async function main() {
     // dentro una nube: tutto bianco
     const cp = camera.position;
     const dens = atmo.cloudDensity(cp.x, -cp.z, cp.y);
-    $('cloudfog').style.opacity = st.mode === 'school' || st.trial ? '0' : String(Math.min(0.97, dens * 1.2));
+    $('cloudfog').style.opacity = st.mode === 'school' || school.inManeuver() ? '0' : String(Math.min(0.97, dens * 1.2));
     for (const s of socks) s.update(dt, atmo.surfaceWind(s.x, s.y));
     labels.update(camera, window.innerWidth, window.innerHeight);
 
@@ -649,7 +649,7 @@ async function main() {
         else if (flight.n > 1.6) { chip.textContent = flight.n.toFixed(1) + ' g'; chip.className = 'wingchip on warn'; }
         else chip.className = 'wingchip';
       }
-      if (mapTimer <= 0 && !st.trial) {
+      if (mapTimer <= 0) {
         mapTimer = 0.25;
         atmo.windAt(flight.x, flight.y, flight.z, wTmp);
         const wk = Math.hypot(wTmp.u, wTmp.v) * 3.6;
@@ -659,7 +659,7 @@ async function main() {
       }
     }
     renderer.render(scene, camera);
-    if (st.mode === 'school' || st.trial) school.renderPips(renderer, scene);
+    if (st.mode === 'school' || school.inManeuver()) school.renderPips(renderer, scene);
     requestAnimationFrame(frame);
   };
   $('loading').classList.add('hidden');

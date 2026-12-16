@@ -93,7 +93,7 @@ export class CameraRig {
     glider.setPov(this.mode === 'pilota');
     if (this.mode === 'pilota') {
       glider.att.updateMatrixWorld(true);
-      const head = new THREE.Vector3(0, 0.74, -0.2).applyMatrix4(glider.att.matrixWorld);
+      const head = new THREE.Vector3(0, 0.74, -0.1).applyMatrix4(glider.att.matrixWorld);
       const yaw = f.psi + this.yawOff;
       const pitch = -0.12 - this.pitchOff;
       const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));

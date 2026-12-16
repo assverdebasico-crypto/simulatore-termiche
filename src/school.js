@@ -7,40 +7,36 @@ import { simulate, sampleRec, recStats, frameOf, calmAtmo, SCHOOL_SPOT, REC_HZ }
 import { GliderMesh } from './glidermesh.js';
 import { WINGS, tabAt } from './wings.js';
 import { DEG, clamp, damp, wrapPi } from './util.js';
+import { Voice } from './voice.js';
 
 const $ = (id) => document.getElementById(id);
 const VIEWS = ['dietro', 'lato', 'alto'];
 const VIEW_LABEL = { dietro: 'da dietro', lato: 'di lato', alto: 'dall\'alto' };
+// zona delle manovre sul mare davanti a Letojanni (con la barca, come nei corsi SIV)
+export const ZONE = { x: SCHOOL_SPOT.x, y: SCHOOL_SPOT.y, r: 800 };
 const MARK_LABEL = { collapse: 'chiusura', frontal: 'frontale', stall: 'stallo', spin: 'vite', bstall: 'stallo B', deepstall: 'paracadutale', cravatOpen: 'liberata' };
 
 // ---------------------------------------------------------------- voce
 class Narrator {
-  constructor(el, voice) {
-    this.el = el; this.voice = voice; this.on = true;
+  constructor(el) {
+    this.el = el; this.on = true;
     this.until = 0; this.minUntil = 0; this.speaking = false;
   }
   setOn(v) { this.on = v; if (!v) this.cancel(true); }
   cancel(keepText) {
-    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    Voice.cancel();
     this.speaking = false; this.until = 0; this.minUntil = 0;
     if (!keepText) { this.el.textContent = ''; this.el.classList.remove('show'); }
   }
   say(text, hold = true) {
     const now = performance.now() / 1000;
     this.el.textContent = text; this.el.classList.add('show');
-    const est = 0.8 + text.length / 15;
+    const est = 0.8 + text.length / 14;
     this.minUntil = hold ? now + Math.min(est, 0.6 + text.length / 24) : 0;
-    this.until = hold ? now + est * 1.5 : 0;
-    if (this.on && 'speechSynthesis' in window) {
-      speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text.replace(/[:;]/g, ','));
-      u.lang = 'it-IT';
-      const v = this.voice();
-      if (v) u.voice = v;
-      u.rate = 1.06;
+    this.until = hold ? now + est * 1.6 : 0;
+    if (this.on) {
       this.speaking = true;
-      u.onend = u.onerror = () => { this.speaking = false; };
-      speechSynthesis.speak(u);
+      Voice.speak(text, { onend: () => { this.speaking = false; } });
     } else this.speaking = false;
   }
   busy() {
@@ -183,6 +179,13 @@ class ScoreView {
     c.beginPath(); c.moveTo(this.X0, y1g); c.lineTo(this.W - 8, y1g); c.stroke();
     this.curve(c, F, 'phi', yP, hp, 'phi', COL.phi, this.trial ? 0.3 : 1);
     this.curve(c, F, 'n', yN, hp, 'n', COL.n, this.trial ? 0.3 : 1);
+    // salto dal decollo alla zona delle manovre
+    if (rec.cut) {
+      const x = this.X(rec.cut);
+      c.strokeStyle = 'rgba(159,232,255,0.9)'; c.setLineDash([3, 3]);
+      c.beginPath(); c.moveTo(x, 0); c.lineTo(x, this.H); c.stroke(); c.setLineDash([]);
+      c.fillStyle = '#9fe8ff'; c.fillText('⏩', x + 2, this.TOP + 6);
+    }
     // inconvenienti
     c.fillStyle = '#ff6b62';
     for (const mk of rec.marks) {
@@ -276,7 +279,7 @@ class Trail {
       const f = frames[i];
       this.pos[n * 3] = f.x; this.pos[n * 3 + 1] = f.z + lift; this.pos[n * 3 + 2] = -f.y; n++;
     }
-    this.n = n; this.step = step; this.frames = frames;
+    this.n = n; this.step = step; this.frames = frames; this.t0 = frames.length ? frames[0].t : 0;
     this.geo.attributes.position.needsUpdate = true;
     this.geo.setDrawRange(0, n);
     this.geo.computeBoundingSphere();
@@ -284,8 +287,10 @@ class Trail {
   // traccia fino al tempo t (solo gli ultimi 'win' secondi, se indicato)
   upTo(t, win = 0) {
     if (!this.frames) return;
-    const i = Math.min(this.n, Math.ceil((t * REC_HZ) / this.step) + 1);
-    const i0 = win > 0 ? Math.max(0, Math.floor(((t - win) * REC_HZ) / this.step)) : 0;
+    const tt = t - this.t0;
+    if (tt < 0) { this.geo.setDrawRange(0, 0); return; }
+    const i = Math.min(this.n, Math.ceil((tt * REC_HZ) / this.step) + 1);
+    const i0 = win > 0 ? Math.max(0, Math.floor(((tt - win) * REC_HZ) / this.step)) : 0;
     this.geo.setDrawRange(i0, Math.max(0, i - i0));
   }
   push(x, y, z) {
@@ -298,6 +303,38 @@ class Trail {
   clear() { this.n = 0; this.frames = null; this.geo.setDrawRange(0, 0); }
 }
 
+// barca dei corsi SIV: segna la zona delle manovre sul mare
+function makeBoat() {
+  const g = new THREE.Group();
+  const white = new THREE.MeshStandardMaterial({ color: 0xf4f4f2, roughness: 0.5 });
+  const red = new THREE.MeshStandardMaterial({ color: 0xd8382c, roughness: 0.5 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x2a3440, roughness: 0.4 });
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.9, 7.5), white);
+  hull.position.y = 0.3;
+  const bow = new THREE.Mesh(new THREE.ConeGeometry(1.25, 2.4, 4), white);
+  bow.rotation.set(-Math.PI / 2, Math.PI / 4, 0); bow.scale.set(1, 1, 0.55); bow.position.set(0, 0.3, -4.9);
+  const band = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.2, 7.55), red);
+  band.position.y = 0.55;
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.1, 2.2), white);
+  cabin.position.set(0, 1.25, 0.8);
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.45, 2.0), dark);
+  glass.position.set(0, 1.4, 0.8);
+  g.add(hull, bow, band, cabin, glass);
+  // scia a poppa e boe arancioni attorno
+  const wake = new THREE.Mesh(new THREE.PlaneGeometry(3, 14), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false }));
+  wake.rotation.x = -Math.PI / 2; wake.position.set(0, 0.05, 10.5);
+  g.add(wake);
+  const buoyM = new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: 0.4, emissive: 0x401800 });
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI * 2;
+    const b = new THREE.Mesh(new THREE.SphereGeometry(1.1, 10, 8), buoyM);
+    b.position.set(Math.cos(a) * 60, 0.4, Math.sin(a) * 60);
+    g.add(b);
+  }
+  g.scale.setScalar(1.6);
+  return g;
+}
+
 // ---------------------------------------------------------------- scuola
 export class School {
   constructor(ctx) {
@@ -307,7 +344,7 @@ export class School {
     this.t = 0; this.speed = 0.5; this.playing = false; this.view = 'dietro'; this.pip = !ctx.isTouch;
     this.sayIdx = 0; this.markIdx = 0; this.trial = null;
     this.pose = { input: {} };
-    this.narr = new Narrator($('sc-say'), () => ctx.coach.voice);
+    this.narr = new Narrator($('sc-say'));
     this.narr.setOn(ctx.coach.mode === 'voce');
     this.score = new ScoreView($('sc-canvas'), (t, ph) => this.onSeek(t, ph));
     this.cams = { main: new SchoolCam(ctx.camera) };
@@ -319,6 +356,10 @@ export class School {
     ctx.scene.add(this.trailAll.line, this.trailNow.line, this.trailUser.line);
     this.showTrails(false);
     this.ghost = null;
+    this.boat = makeBoat();
+    this.boat.position.set(ZONE.x, 0.2, -ZONE.y);
+    this.boat.visible = false;
+    ctx.scene.add(this.boat);
     this.buildUI();
     window.addEventListener('resize', () => { if (this.rec) this.score.layout(); });
   }
@@ -359,10 +400,12 @@ export class School {
     $('sc-voice').onclick = () => { this.narr.setOn(!this.narr.on); this.syncButtons(); };
     $('sc-play').onclick = () => this.togglePlay();
     $('sc-restart').onclick = () => { this.seek(0); this.playing = true; this.syncButtons(); };
-    $('sc-exit').onclick = () => (this.trial ? this.endTrial('stop') : this.exit());
-    $('sc-try').onclick = () => (this.trial ? this.endTrial('stop') : this.startTrial());
+    $('sc-exit').onclick = () => (this.inManeuver() ? this.endTrial('stop') : this.exit());
+    $('sc-try').onclick = () => (this.inManeuver() ? this.endTrial('stop') : this.trial ? this.backToDemo() : this.startTrial());
     $('sc-other').onclick = () => { this.exit(true); this.openList(); };
-    $('sr-again').onclick = () => { $('sc-result').classList.add('hidden'); this.startTrial(); };
+    $('sr-again').onclick = () => this.retry();
+    $('sr-fly').onclick = () => this.keepFlying();
+    $('sc-go').onclick = () => this.beginManeuver();
     $('sr-demo').onclick = () => { $('sc-result').classList.add('hidden'); this.backToDemo(); };
     $('sr-list').onclick = () => { $('sc-result').classList.add('hidden'); this.exit(true); this.openList(); };
     window.addEventListener('keydown', (e) => this.onKey(e));
@@ -378,6 +421,7 @@ export class School {
   }
 
   onKey(e) {
+    if (this.trial && e.code === 'KeyI' && !e.repeat) { this.beginManeuver(); return; }
     if (!this.active || this.trial) return;
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
     const k = e.code;
@@ -398,13 +442,15 @@ export class School {
     [...$('sc-speeds').children].forEach((c) => c.classList.toggle('on', +c.dataset.v === this.speed));
     $('sc-pips').classList.toggle('hidden', !this.pip);
     $('sc-try').textContent = this.trial ? 'Fine prova' : 'Prova tu';
+    $('sc-go').classList.toggle('hidden', !this.trial || this.inManeuver());
+    $('sc-zone').classList.toggle('hidden', !this.trial || this.inManeuver());
     $('school').classList.toggle('trial', !!this.trial);
     document.body.classList.toggle('sctrial', !!this.trial);
     requestAnimationFrame(() => {
       const b = document.querySelector('.sc-bottom');
       if (b) document.documentElement.style.setProperty('--scb', Math.round(b.getBoundingClientRect().height + 16) + 'px');
     });
-    $('sc-exit').textContent = this.trial ? 'Interrompi' : 'Esci';
+    $('sc-exit').textContent = this.inManeuver() ? 'Interrompi' : 'Esci';
   }
 
   openList() { this.ctx.onOpenList(); $('sc-list').classList.remove('hidden'); }
@@ -412,9 +458,10 @@ export class School {
 
   // ------------------------------------------------------------ dimostrazione
   record(variant) {
-    const key = this.lesson.id + '/' + (variant ? variant.id : '');
+    const key = this.lesson.id + '/' + (variant ? variant.id : '') + '/' + this.ctx.takeoff().site.id + this.ctx.takeoff().heading;
     if (!this.cache.has(key)) {
-      const rec = simulate(this.lesson, variant, { terrain: this.ctx.terrain, sites: this.ctx.sites, spot: SCHOOL_SPOT });
+      const to = this.ctx.takeoff();
+      const rec = simulate(this.lesson, variant, { terrain: this.ctx.terrain, sites: this.ctx.sites, spot: SCHOOL_SPOT, takeoff: to.site, heading: to.heading });
       this.cache.set(key, rec);
     }
     return this.cache.get(key);
@@ -426,6 +473,7 @@ export class School {
     this.view = this.lesson.view || 'dietro';
     this.base = this.record(null);
     this.active = true;
+    this.boat.visible = true;
     this.ctx.onEnter();
     $('school').classList.remove('hidden');
     $('sc-name').textContent = this.lesson.title;
@@ -453,8 +501,10 @@ export class School {
     $('sc-variant').textContent = v ? 'cosa succede se ' + v.title : '';
     this.ctx.ensureWing(WINGS[this.rec.wing]);
     this.score.set(this.rec, this.lesson);
-    this.trailAll.setFrames(this.rec.frames);
-    this.trailNow.setFrames(this.rec.frames);
+    const man = this.rec.frames.filter((x) => x.t >= (this.rec.cut || 0));
+    this.trailAll.setFrames(man);
+    this.trailNow.setFrames(man);
+    this.h0 = man.length ? man[0].psi : 0;
     this.trailUser.clear();
     this.showTrails(true);
     this.trailUser.line.visible = false;
@@ -570,8 +620,12 @@ export class School {
     ctx.shadow().update(pose, ctx.terrain, ctx.sky.sunDir);
     const T = this.canopyCenter(glider);
     const rig = ctx.rig;
-    this.cams.main.place(this.view, T, pose.psi, this.rec.frames[0].psi, dt, { yaw: rig.yawOff, pitch: rig.pitchOff, k: rig.dist / 24 }, ctx.terrain);
-    if (this.pip) this.placePips(T, pose.psi, this.rec.frames[0].psi, dt);
+    // al salto dal decollo alla zona delle manovre la telecamera riparte da capo
+    const seg = this.t < (this.rec.cut || 0) ? 0 : 1;
+    if (seg !== this.seg) { this.seg = seg; this.cams.main.reset(); this.pipRigs.forEach((r) => r.reset()); }
+    const h0 = seg ? this.h0 : this.rec.frames[0].psi;
+    this.cams.main.place(this.view, T, pose.psi, h0, dt, { yaw: rig.yawOff, pitch: rig.pitchOff, k: rig.dist / 24 }, ctx.terrain);
+    if (this.pip) this.placePips(T, pose.psi, h0, dt);
     this.tNow = this.t;
     this.trailsFor(this.view);
     this.score.draw(this.t);
@@ -625,6 +679,7 @@ export class School {
   exit(silent) {
     this.narr.cancel();
     this.active = false; this.playing = false; this.rec = null;
+    this.boat.visible = false;
     if (this.trial) this.stopTrialFlight();
     this.showTrails(false); this.trailUser.line.visible = false;
     $('school').classList.add('hidden');
@@ -641,27 +696,79 @@ export class School {
     this.setVariant(this.variant ? this.variant.id : '');
   }
 
-  // ------------------------------------------------------------ prova guidata
+  // ------------------------------------------------------------ prova guidata: dal decollo, in aria vera
   startTrial() {
     const L = this.lesson;
     this.narr.cancel();
-    this.rec = this.base;
-    this.variant = null;
+    this.rec = this.base; this.variant = null;
     [...$('sc-vars').children].forEach((c) => c.classList.toggle('on', c.dataset.v === ''));
-    $('sc-variant').textContent = 'prova guidata: segui i comandi fantasma';
-    this.score.set(this.rec, L, true);
-    const wing = WINGS[L.wing];
-    const f = this.ctx.startTrialFlight(L, wing, SCHOOL_SPOT, this.speed);
-    this.trial = { frames: [], marks: [], t0: f.t, nextRec: 0, sayIdx: 0, lastT: 0, crav: false };
-    this.trailUser.clear(); this.trailUser.line.visible = true;
-    this.trailAll.setFrames(this.rec.frames); this.showTrails(true); this.trailNow.line.visible = false;
-    if (this.ghost) { this.ctx.scene.remove(this.ghost.root); this.ghost.dispose(); }
-    this.ghost = new GliderMesh(wing, { ghost: true });
+    $('sc-variant').textContent = 'prova guidata';
+    $('sc-result').classList.add('hidden');
+    this.ghostRemove();
+    this.ctx.startTrialFlight(L, WINGS[L.wing]);
+    this.trial = { phase: 'trasferimento', frames: [], marks: [], t0: 0, nextRec: 0, sayIdx: 0, lastT: 0, crav: false, told: {} };
+    this.ctx.coach.school = null;
+    this.showTrails(false); this.trailUser.clear(); this.trailUser.line.visible = false;
+    this.view = 'dietro'; this.cams.main.reset();
+    this.setTransfer(true);
+    this.narr.say(`Prova guidata: ${L.title.toLowerCase()}. Decolla e porta la vela sopra la zona delle manovre, sul mare davanti a Letojanni, dove c'è la barca. Ti servono almeno ${this.needAlt()} metri sull'acqua.`, false);
+  }
+
+  // quota minima sul mare per cominciare: quella che la manovra consuma, piu' un margine
+  needAlt() { return Math.max(350, Math.ceil((this.base.stats.zLost + 200) / 50) * 50); }
+  inZone(f) { return Math.hypot(f.x - ZONE.x, f.y - ZONE.y) < ZONE.r; }
+  inManeuver() { return !!this.trial && this.trial.phase === 'manovra'; }
+
+  setTransfer(on) {
+    $('school').classList.toggle('transfer', on);
+    this.ctx.setTrialHud(on);
+    if (on) { this.viewOffset(false); document.querySelectorAll('.cbar .ghost').forEach((g) => g.classList.add('hidden')); }
+    this.syncButtons();
+  }
+
+  // lo spartito della sola manovra (dopo il salto dal decollo), con i tempi che partono da zero
+  maneuverRec() {
+    const b = this.base;
+    if (b._man) return b._man;
+    const c = b.cut || 0;
+    const sh = (a) => a.filter((x) => x.t >= c - 1e-6).map((x) => ({ ...x, t: x.t - c }));
+    b._man = { lesson: b.lesson, wing: b.wing, cut: 0, frames: sh(b.frames), phases: sh(b.phases), says: sh(b.says).filter((x) => x.key !== 'cut'), marks: sh(b.marks), stats: b.stats };
+    return b._man;
+  }
+
+  ghostRemove() {
+    if (this.ghost) { this.ctx.scene.remove(this.ghost.root); this.ghost.dispose(); this.ghost = null; }
+  }
+
+  // la dimostrazione riportata dove sei tu: stessa partenza, stessa prua
+  xfFrame(g) {
+    const X = this.xf, dx = g.x - X.p0.x, dy = g.y - X.p0.y, c = Math.cos(X.d), sn = Math.sin(X.d);
+    return { ...g, x: X.c0.x + dx * c + dy * sn, y: X.c0.y - dx * sn + dy * c, z: X.c0.z + (g.z - X.p0.z), psi: g.psi + X.d };
+  }
+
+  beginManeuver() {
+    const tr = this.trial, f = this.ctx.flight();
+    if (!tr || tr.phase === 'manovra') return;
+    if (!this.inZone(f) || f.agl < this.needAlt()) {
+      this.narr.say(this.inZone(f) ? `Sei troppo basso: ${Math.round(f.agl)} metri, ne servono ${this.needAlt()}. Cerca una termica.` : 'Prima porta la vela sopra la zona delle manovre, sul mare.', false);
+      return;
+    }
+    const L = this.lesson, man = this.maneuverRec();
+    const p0 = man.frames[0];
+    this.xf = { p0, c0: { x: f.x, y: f.y, z: f.z }, d: wrapPi(f.psi - p0.psi) };
+    this.man = man;
+    Object.assign(tr, { phase: 'manovra', t0: f.t, frames: [], marks: [], nextRec: 0, lastT: 0, sayIdx: 0, crav: false });
+    this.score.set(man, L, true);
+    this.ghost = new GliderMesh(WINGS[L.wing], { ghost: true });
     this.ctx.scene.add(this.ghost.root);
     this.ctx.coach.school = { mute: new Set(L.mute || []) };
     document.querySelectorAll('.cbar .ghost').forEach((g) => g.classList.remove('hidden'));
+    this.trailAll.setFrames(man.frames.map((x) => this.xfFrame(x)));
+    this.showTrails(true); this.trailNow.line.visible = false;
+    this.trailUser.clear(); this.trailUser.line.visible = true;
+    this.ctx.setTrialSpeed(this.speed);
+    this.setTransfer(false);
     this.cams.main.reset();
-    this.syncButtons();
   }
 
   // il pannello dello spartito copre il basso dello schermo: sposto il centro della vista nello spazio libero
@@ -684,21 +791,25 @@ export class School {
   // camera della prova: da dietro come in volo, oppure le viste della scuola
   trialCamera(f, glider, dt) {
     if (!this.trial) return false;
+    if (!this.inManeuver()) { this.fov(false); this.viewOffset(false); return false; }
     this.fov(this.view !== 'dietro');
     this.viewOffset(true);
     const T = this.canopyCenter(glider);
-    if (this.pip) this.placePips(T, f.psi, this.rec.frames[0].psi, dt, true);
+    const h0 = this.xf ? this.man.frames[0].psi + this.xf.d : f.psi;
+    if (this.pip) this.placePips(T, f.psi, h0, dt, true);
     if (this.view === 'dietro') return false;
-    this.cams.main.place(this.view, T, f.psi, this.rec.frames[0].psi, dt, { yaw: this.ctx.rig.yawOff, pitch: this.ctx.rig.pitchOff, k: this.ctx.rig.dist / 24 }, this.ctx.terrain);
+    this.cams.main.place(this.view, T, f.psi, h0, dt, { yaw: this.ctx.rig.yawOff, pitch: this.ctx.rig.pitchOff, k: this.ctx.rig.dist / 24 }, this.ctx.terrain);
     return true;
   }
 
   updateTrial(f) {
     const tr = this.trial;
     if (!tr) return;
+    if (tr.phase !== 'manovra') return this.updateTransfer(f);
+    const man = this.man;
     const t = f.t - tr.t0;
     // registra i comandi del pilota e lo stato della vela
-    if (t < tr.lastT - 0.01) { tr.frames = tr.frames.filter((x) => x.t <= t); tr.nextRec = t; this.trailUser.n = Math.min(this.trailUser.n, tr.frames.length); }
+    if (t < tr.lastT - 0.01) { tr.frames = tr.frames.filter((x) => x.t <= t); tr.nextRec = t; this.trailUser.n = Math.min(this.trailUser.n, Math.floor(tr.frames.length / 6)); }
     tr.lastT = t;
     const crav = !!(f.cravL || f.cravR);
     if (tr.crav && !crav) tr.marks.push({ type: 'cravatOpen', t });
@@ -711,13 +822,16 @@ export class School {
       tr.nextRec += 1 / REC_HZ;
     }
     // vela fantasma e comandi fantasma: dove sarebbe e cosa farebbe l'istruttore adesso
-    const g = sampleRec(this.rec, Math.min(t, this.score.dur));
-    this.ghost.update(this.poseFrom(g));
-    this.ghost.root.visible = t <= this.score.dur;
-    const ahead = sampleRec(this.rec, Math.min(t + 0.25, this.score.dur));
-    const setG = (id, v, on) => { const el = $(id); el.style.top = `calc(${(v * 100).toFixed(1)}% - 3px)`; el.classList.toggle('hidden', !on); };
+    const dur = this.score.dur;
+    const g = this.xfFrame(sampleRec(man, Math.min(t, dur)));
+    const wing = WINGS[man.wing];
+    Object.assign(this.pose, g); this.pose.input = { bL: g.bL, bR: g.bR, bar: g.bar, bB: g.bB, aL: g.aL, aR: g.aR }; this.pose.wing = wing;
+    this.ghost.update(this.pose);
+    this.ghost.root.visible = t <= dur;
+    const ahead = sampleRec(man, Math.min(t + 0.25, dur));
+    const setG = (id, v) => { $(id).style.setProperty('--v', v.toFixed(3)); };
     const inp = f.input || {};
-    setG('g-l', ahead.bL, true); setG('g-r', ahead.bR, true);
+    setG('g-l', ahead.bL); setG('g-r', ahead.bR);
     $('g-a').style.bottom = `calc(${(ahead.bar * 100).toFixed(1)}% - 3px)`;
     $('g-l').classList.toggle('ok', Math.abs(inp.bL - ahead.bL) < 0.12);
     $('g-r').classList.toggle('ok', Math.abs(inp.bR - ahead.bR) < 0.12);
@@ -731,25 +845,43 @@ export class School {
     if (ahead.earsOn !== (f.earsOn ? 1 : 0)) todo.push(ahead.earsOn ? 'orecchie dentro (O)' : 'orecchie fuori (O)');
     $('sc-todo').textContent = todo.join(' · ');
     // frasi brevi dello spartito
-    while (tr.sayIdx < this.rec.says.length && this.rec.says[tr.sayIdx].t <= t) {
-      const s = this.rec.says[tr.sayIdx++];
-      if (s.cue) this.narr.say(s.cue, false);
+    while (tr.sayIdx < man.says.length && man.says[tr.sayIdx].t <= t) {
+      const sy = man.says[tr.sayIdx++];
+      if (sy.cue) this.narr.say(sy.cue, false);
     }
-    const ph = this.rec.phases.filter((p) => p.t <= t + 1e-6).pop();
+    const ph = man.phases.filter((p) => p.t <= t + 1e-6).pop();
     $('sc-phase').textContent = ph ? ph.label : '';
     this.score.draw(t, tr.frames);
     this.readout(f);
     this.trailsFor(this.view);
-    if (t > this.score.dur + 1.5) this.endTrial('end');
-    else if (f.z < SCHOOL_SPOT.z - 900) this.endTrial('low');
+    if (t > dur + 1.5) this.endTrial('end');
+    else if (f.agl < 120) this.endTrial('low');
+  }
+
+  // prima e dopo la manovra si vola davvero: verso la zona, a prendere quota, o a terra
+  updateTransfer(f) {
+    const tr = this.trial;
+    const d = Math.hypot(f.x - ZONE.x, f.y - ZONE.y), need = this.needAlt(), agl = Math.round(f.agl);
+    const inZ = d < ZONE.r, ok = inZ && f.agl >= need;
+    const brg = (Math.atan2(ZONE.x - f.x, ZONE.y - f.y) / DEG + 360) % 360;
+    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+    $('sc-zone').innerHTML = inZ
+      ? (ok ? `Sopra la zona, <b>${agl} m</b> sul mare: quando sei pronto, <b>Inizia</b> (tasto I)` : `Sopra la zona ma basso: <b>${agl} m</b>, ne servono ${need}`)
+      : `Zona manovre a <b>${(d / 1000).toFixed(1)} km</b> verso ${dirs[Math.round(brg / 45) % 8]} · quota sul suolo <b>${agl} m</b> (sul mare ne servono ${need})`;
+    $('sc-go').disabled = !ok;
+    if (ok && !tr.told.ok) { tr.told.ok = true; this.narr.say('Sei sopra la zona e hai quota. Guarda sotto e intorno, poi, quando sei pronto, inizia la manovra.', false); }
+    if (inZ && !ok && !tr.told.low) { tr.told.low = true; this.narr.say(`Sei sopra la zona, ma ti servono ${need} metri. Torna verso il costone a prendere una termica.`, false); }
+    if (!inZ) tr.told.ok = false;
+    $('sc-phase').textContent = tr.phase === 'libero' ? 'volo libero' : 'trasferimento';
   }
 
   endTrial(reason) {
     const tr = this.trial;
-    if (!tr) return;
+    if (!tr || tr.phase !== 'manovra') return;
     const L = this.lesson;
     const f = this.ctx.flight();
-    const rec = { lesson: L.id, wing: f.wing.id, frames: tr.frames, events: f.events.slice(), marks: tr.marks, phases: [], says: [] };
+    const evs = f.events.filter((e) => e.t >= tr.t0 - 0.01);
+    const rec = { lesson: L.id, wing: f.wing.id, frames: tr.frames, events: evs, marks: tr.marks, phases: [], says: [] };
     const st = recStats(rec, L);
     const checks = L.goal(st);
     // aderenza allo spartito sui comandi chiave (solo dove lo spartito o il pilota usano quel comando)
@@ -757,7 +889,7 @@ export class School {
     const acc = keys.map(() => ({ e: 0, n: 0 }));
     for (const fr of tr.frames) {
       if (fr.t > this.score.dur) break;
-      const g = sampleRec(this.rec, fr.t);
+      const g = sampleRec(this.man, fr.t);
       keys.forEach((k, i) => {
         const a = k === 'ears' ? fr.earsOn : fr[k] || 0, b = k === 'ears' ? g.earsOn : g[k] || 0;
         if (Math.max(Math.abs(a), Math.abs(b)) < 0.06) return;
@@ -767,23 +899,62 @@ export class School {
     const used = acc.filter((x) => x.n > 0);
     const adh = used.length ? Math.round(100 * used.reduce((sum, x) => sum + (1 - Math.min(1, x.e / x.n / 0.45)), 0) / used.length) : 0;
     const allOk = checks.every((c) => c.ok);
-    const why = reason === 'low' ? 'Troppo quota persa: prova interrotta.' : reason === 'landed' ? 'Sei arrivato in acqua.' : reason === 'stop' ? 'Prova interrotta.' : '';
-    $('sr-title').textContent = allOk && reason === 'end' ? `${L.title}: riuscita` : `${L.title}: da rivedere`;
-    $('sr-title').className = allOk && reason === 'end' ? 'verdict top' : 'verdict warn';
+    const why = reason === 'low' ? 'Troppo vicino all\'acqua: prova interrotta.' : reason === 'landed' ? 'Sei arrivato in acqua.' : reason === 'stop' ? 'Prova interrotta.' : '';
+    const good = allOk && reason === 'end';
+    $('sr-title').textContent = good ? `${L.title}: riuscita` : `${L.title}: da rivedere`;
+    $('sr-title').className = good ? 'verdict top' : 'verdict warn';
     $('sr-list-items').innerHTML = (why ? `<div class="ko">${why}</div>` : '')
       + checks.map((c) => `<div class="${c.ok ? 'ok' : 'ko'}">${c.ok ? '✓' : '✗'} ${c.text}</div>`).join('')
-      + `<div class="${adh > 75 ? 'ok' : 'ko'}">Aderenza allo spartito: ${adh}%</div>`;
+      + `<div class="${adh > 75 ? 'ok' : 'ko'}">Aderenza allo spartito: ${adh}%</div>`
+      + `<div>${Math.round(f.agl)} m sul mare, ${Math.round(Math.hypot(f.x - ZONE.x, f.y - ZONE.y))} m dal centro della zona</div>`;
+    // dopo la manovra si continua a volare: di nuovo da qui se c'e' quota, altrimenti si torna a terra
+    tr.phase = 'libero'; tr.told = {};
+    this.ghostRemove();
+    this.ctx.coach.school = null;
+    $('sc-todo').textContent = '';
+    this.setTransfer(true);
+    const again = this.inZone(f) && f.agl >= this.needAlt() && reason !== 'landed';
+    $('sr-again').textContent = again ? 'Riprova da qui' : 'Riprova dal decollo';
+    $('sr-fly').classList.toggle('hidden', reason === 'landed');
     $('sc-result').classList.remove('hidden');
-    this.ctx.pauseTrial();
-    this.narr.say(allOk && reason === 'end' ? 'Bene, manovra riuscita.' : checks.filter((c) => !c.ok).map((c) => c.text).join('. ') || 'Prova interrotta.', false);
+    this.ctx.pauseTrial(true);
+    this.narr.say(good ? 'Bene, manovra riuscita.' : checks.filter((c) => !c.ok).map((c) => c.text).join('. ') || 'Prova interrotta.', false);
+  }
+
+  retry() {
+    $('sc-result').classList.add('hidden');
+    const f = this.ctx.flight();
+    if (this.trial && this.inZone(f) && f.agl >= this.needAlt() && f.state === 'flying') { this.ctx.pauseTrial(false); this.beginManeuver(); }
+    else this.startTrial();
+  }
+
+  keepFlying() {
+    $('sc-result').classList.add('hidden');
+    this.ctx.pauseTrial(false);
+  }
+
+  // atterrato fuori dalla manovra: la prova finisce e resta il resoconto del volo
+  leaveForLanding() {
+    this.ghostRemove();
+    this.ctx.coach.school = null;
+    this.trial = null;
+    this.narr.cancel();
+    $('school').classList.add('hidden');
+    $('school').classList.remove('transfer');
+    this.active = false;
+    this.showTrails(false); this.trailUser.line.visible = false;
+    this.fov(false); this.viewOffset(false);
+    this.boat.visible = false;
+    document.body.classList.remove('sctrial');
   }
 
   stopTrialFlight() {
-    if (this.ghost) { this.ctx.scene.remove(this.ghost.root); this.ghost.dispose(); this.ghost = null; }
+    this.ghostRemove();
     this.ctx.coach.school = null;
     this.trial = null;
     this.trailUser.line.visible = false;
     $('sc-todo').textContent = '';
+    $('school').classList.remove('transfer');
     document.querySelectorAll('.cbar .ghost').forEach((g) => g.classList.add('hidden'));
     this.ctx.endTrialFlight();
     this.syncButtons();

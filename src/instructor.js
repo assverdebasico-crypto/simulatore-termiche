@@ -2,6 +2,7 @@
 // Ogni messaggio ha una priorita' e un tempo minimo prima di essere ripetuto.
 import { DEG } from './util.js';
 import { tabAt } from './wings.js';
+import { Voice } from './voice.js';
 
 const sideName = (s) => (s < 0 ? 'sinistra' : 'destra');
 const brakeName = (s) => (s < 0 ? 'sinistro' : 'destro');
@@ -18,17 +19,12 @@ export class Instructor {
     this.colStart = null;
     this.flags = {};
     this.school = null;          // prova guidata: { mute: Set di messaggi da tacere }
-    const pick = () => {
-      if (!('speechSynthesis' in window)) return;
-      const vs = speechSynthesis.getVoices();
-      this.voice = vs.find((v) => /^it/i.test(v.lang) && /google|natural|online/i.test(v.name)) || vs.find((v) => /^it/i.test(v.lang)) || null;
-    };
-    if ('speechSynthesis' in window) { pick(); speechSynthesis.onvoiceschanged = pick; }
+    Voice.init();
   }
 
-  setMode(m) { this.mode = m; if (m !== 'voce' && 'speechSynthesis' in window) speechSynthesis.cancel(); if (m === 'off') this.hide(); }
+  setMode(m) { this.mode = m; if (m !== 'voce') Voice.cancel(); if (m === 'off') this.hide(); }
 
-  reset() { this.last = {}; this.cur = null; this.flags = {}; this.colStart = null; this.hide(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+  reset() { this.last = {}; this.cur = null; this.flags = {}; this.colStart = null; this.hide(); Voice.cancel(); }
 
   hide() { this.el.classList.remove('show'); }
 
@@ -44,14 +40,9 @@ export class Instructor {
     this.el.className = 'coach show ' + kind;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.hide(), (this.cur.until - now) * 1000 + 600);
-    if (this.mode === 'voce' && 'speechSynthesis' in window) {
-      if (prio >= 7) speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text.replace(/[!:]/g, ',').replace(/—/g, ','));
-      u.lang = 'it-IT';
-      if (this.voice) u.voice = this.voice;
-      u.rate = prio >= 8 ? 1.15 : 1.05;
-      u.pitch = 1;
-      speechSynthesis.speak(u);
+    if (this.mode === 'voce') {
+      // i messaggi urgenti interrompono quello in corso; gli altri aspettano che finisca
+      if (prio >= 7 || !Voice.speaking()) Voice.speak(text, { urgent: prio >= 8 });
     }
   }
 

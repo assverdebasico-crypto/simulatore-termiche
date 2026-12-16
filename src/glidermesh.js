@@ -1,5 +1,6 @@
 // Modello 3D procedurale del parapendio: vela a cassoni con profilo, cordini, pilota in imbrago.
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { DEG, clamp } from './util.js';
 
 const P = 13; // punti del profilo per lato
@@ -233,7 +234,9 @@ export class GliderMesh {
     this.lineDefs.forEach((d, i) => {
       this.ribPoint(d.r, d.xs, -1, bl, br, tmp);
       const b = d.side < 0 ? bl : br;
-      const end = d.brake ? [d.side * 0.3, 0.55 - b * 0.55, 0.12] : [d.side * 0.21, 0.62, -0.04];
+      // i cordini dei freni finiscono sul girello della maniglia, in mano al pilota
+      let end;
+      if (d.brake) { const h = this.handPos(d.side, b); end = [h.x, h.y + 0.06, h.z]; } else end = [d.side * 0.21, 0.62, -0.04];
       this.linePos.set(tmp, i * 6);
       this.linePos.set(end, i * 6 + 3);
     });
@@ -261,31 +264,77 @@ export class GliderMesh {
     const seat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.5), pod);
     seat.position.set(0, -0.06, 0.02);
     g.add(seat);
-    // braccia: segmento spalla-mano aggiornato con i freni
-    this.armL = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1, 6), suit);
-    this.armR = this.armL.clone();
-    g.add(this.armL, this.armR);
+    // braccia (spalla-gomito-mano) e guanti che stringono le maniglie dei freni
+    const seg = () => new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.031, 1, 10), suit);
+    this.upperL = seg(); this.upperR = seg(); this.foreL = seg(); this.foreR = seg();
+    g.add(this.upperL, this.upperR, this.foreL, this.foreR);
+    const glove = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.75 });
+    const cuffM = new THREE.MeshStandardMaterial({ color: 0xb8521a, roughness: 0.6 });
+    const togM = new THREE.MeshStandardMaterial({ color: 0xe4572e, roughness: 0.45 });
+    const swM = new THREE.MeshStandardMaterial({ color: 0xc9ccd2, roughness: 0.3, metalness: 0.6 });
+    const makeHand = (sx) => {
+      const h = new THREE.Group();
+      const fist = new THREE.Mesh(new RoundedBoxGeometry(0.082, 0.07, 0.078, 3, 0.026), glove);
+      // dita piegate attorno alla maniglia, sul davanti del pugno, e pollice dal lato interno
+      const knM = new THREE.MeshStandardMaterial({ color: 0x3a414b, roughness: 0.7 });
+      for (let k = 0; k < 4; k++) {
+        const f = new THREE.Mesh(new RoundedBoxGeometry(0.019, 0.05, 0.03, 2, 0.008), knM);
+        f.position.set(-0.03 + k * 0.02, -0.006, -0.035);
+        h.add(f);
+      }
+      const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.032, 3, 8), knM);
+      thumb.position.set(sx * -0.042, 0.004, -0.022); thumb.rotation.set(0.3, 0, sx * 0.6);
+      const tog = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.15, 10), togM);
+      tog.rotation.z = Math.PI / 2; tog.position.y = 0.005;
+      const swivel = new THREE.Mesh(new THREE.TorusGeometry(0.012, 0.004, 6, 12), swM);
+      swivel.position.y = 0.065;
+      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.04, 0.065, 10), cuffM);
+      cuff.position.y = -0.068;
+      h.add(fist, thumb, tog, swivel, cuff);
+      return h;
+    };
+    this.handL = makeHand(-1); this.handR = makeHand(1);
+    g.add(this.handL, this.handR);
     this.pilot = g;
     this.att.add(g);
     this.updateArms(0, 0);
   }
 
+  // posizione della mano: mani alte davanti alle bretelle, freno a fondo ai fianchi
+  handPos(sx, b) {
+    const u = Math.min(1, Math.max(0, b));
+    const e = u * u * (3 - 2 * u) * 0.35 + u * 0.65;
+    const p = new THREE.Vector3(sx * (0.28 + 0.03 * e), 0.66 - 0.54 * e, -0.3 + 0.28 * e);
+    // mani sulle bretelle A o B (in alto, sopra le spalle) quando le si tira
+    const R = this.risers || { b: 0 };
+    const up = Math.max(R.b || 0, sx < 0 ? R.aL || 0 : R.aR || 0);
+    if (up > 0.02) p.lerp(new THREE.Vector3(sx * 0.22, 1.02 - 0.34 * up, -0.06), Math.min(1, up * 4));
+    return p;
+  }
+
   updateArms(bl, br) {
-    const R = this.risers || { a: 0, b: 0 };
-    const place = (arm, sx, b) => {
-      const sh = new THREE.Vector3(sx * 0.2, 0.52, 0.02);
-      const hand = new THREE.Vector3(sx * 0.3, 0.55 - b * 0.55 + 0.03, 0.12 - b * 0.08);
-      // mani sulle bretelle A o B (in alto, sopra le spalle) quando le si tira
-      const up = Math.max(R.b, sx < 0 ? R.aL || 0 : R.aR || 0);
-      if (up > 0.02) hand.lerp(new THREE.Vector3(sx * 0.24, 1.0 - 0.32 * up, sx < 0 && R.aL ? -0.06 : 0.02), Math.min(1, up * 4));
-      const mid = sh.clone().add(hand).multiplyScalar(0.5);
-      const dir = hand.clone().sub(sh);
-      arm.position.copy(mid);
-      arm.scale.set(1, Math.max(dir.length(), 0.05), 1);
-      arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    const put = (mesh, a, b) => {
+      const dir = b.clone().sub(a);
+      mesh.position.copy(a).add(b).multiplyScalar(0.5);
+      mesh.scale.set(1, Math.max(dir.length(), 0.05), 1);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
     };
-    place(this.armL, -1, bl);
-    place(this.armR, 1, br);
+    const place = (sx, b, upper, fore, hand) => {
+      const sh = new THREE.Vector3(sx * 0.2, 0.52, 0.02);
+      const hp = this.handPos(sx, b);
+      // gomito in basso e un po' fuori: l'avambraccio sale verso la maniglia
+      const elbow = new THREE.Vector3(sx * 0.33, Math.min(0.38, hp.y - 0.26), 0.15);
+      const cuff = hp.clone().addScaledVector(hp.clone().sub(elbow).normalize(), -0.11);
+      put(upper, sh, elbow);
+      // in vista pilota l'avambraccio continua oltre il gomito, fuori dal campo visivo
+      put(fore, this.pov ? elbow.clone().addScaledVector(elbow.clone().sub(cuff).normalize(), 0.3) : elbow, cuff);
+      hand.position.copy(hp);
+      // il pugno prosegue l'avambraccio: polsino verso il gomito, maniglia di traverso
+      const fd = hp.clone().sub(elbow).normalize();
+      hand.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), fd);
+    };
+    place(-1, bl, this.upperL, this.foreL, this.handL);
+    place(1, br, this.upperR, this.foreR, this.handR);
   }
 
   setBrakes(bl, br, force = false) {
@@ -301,8 +350,10 @@ export class GliderMesh {
   setPov(on) {
     this.head.visible = !on;
     this.torso.visible = !on;
-    this.armL.visible = !on;
-    this.armR.visible = !on;
+    // in vista pilota restano visibili avambracci, guanti e maniglie
+    if (this.pov !== on) { this.pov = on; this.updateArms(this.brakes.l, this.brakes.r); }
+    this.upperL.visible = !on;
+    this.upperR.visible = !on;
   }
 
   // aggiorna posa da stato di volo (coordinate locali -> three.js)

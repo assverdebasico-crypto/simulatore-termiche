@@ -65,6 +65,15 @@ export class MapView {
       lz.polygon.forEach((p, i) => { const [sx, sy] = toScreen(p[0], p[1]); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
       ctx.closePath(); ctx.fill(); ctx.stroke();
     }
+    // zona delle manovre sul mare (scuola)
+    if (this.zone) {
+      const z = this.zone, [cx, cy] = toScreen(z.x, z.y), [ex] = toScreen(z.x + z.r, z.y);
+      ctx.strokeStyle = 'rgba(120,230,255,0.95)'; ctx.fillStyle = 'rgba(120,230,255,0.15)'; ctx.lineWidth = 1.6;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.arc(cx, cy, Math.max(4, Math.abs(ex - cx)), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.setLineDash([]);
+      if (opts.labels) this.label(ctx, cx + 8, cy, 'zona manovre', '#9fe8ff');
+    }
     // decolli
     for (const to of this.sites.takeoffs) {
       const [sx, sy] = toScreen(to.x, to.y);

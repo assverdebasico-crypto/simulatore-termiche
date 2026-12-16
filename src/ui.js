@@ -3,6 +3,7 @@ import { WINGS, drawPolar, bestGlide, trimSink } from './wings.js';
 import { sunTimes, sunPosition, localToUTC } from './sun.js';
 import { hhmm, compass, fmt } from './util.js';
 import { LC_NAMES } from './terrain.js';
+import { Voice } from './voice.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -70,6 +71,17 @@ export class Menu {
       (v) => { this.cfg.incidents = v; this.save(); onChange('incidents'); });
     chips($('m-coach'), [{ value: 'voce', html: 'a voce' }, { value: 'testo', html: 'solo testo' }, { value: 'off', html: 'spento' }], this.cfg.coach,
       (v) => { this.cfg.coach = v; this.save(); onChange('coach'); });
+    // voce dell'istruttore: le voci migliori (naturali, neurali) per prime
+    Voice.init();
+    const vsel = $('m-voice');
+    Voice.onList((list) => {
+      vsel.innerHTML = list.length ? list.map((v) => `<option value="${v.voiceURI}">${v.name.replace(/Microsoft |Google /, '').replace(/\s*\(.*?\)\s*/g, ' ').trim()}${/natural|neural|online|google/i.test(v.name) ? ' · naturale' : ''}</option>`).join('') : '<option>nessuna voce italiana</option>';
+      if (Voice.chosen) vsel.value = Voice.chosen.voiceURI;
+      $('m-vnote').textContent = !list.length ? 'Questo browser non ha voci italiane: l\'istruttore parla solo per iscritto.'
+        : Voice.natural() ? '' : 'Le voci di questo dispositivo sono un po\' meccaniche. Più naturali: Edge (voci «Online Natural») o Chrome («Google italiano»); su iPhone e Mac si può scaricare una voce italiana «avanzata» nelle impostazioni di accessibilità.';
+    });
+    vsel.onchange = () => { Voice.choose(vsel.value); Voice.speak('Ciao, sono il tuo istruttore. Tieni la vela in pressione e guarda sempre dove vai.'); };
+    $('m-vtest').onclick = () => Voice.speak('Ciao, sono il tuo istruttore. Tieni la vela in pressione e guarda sempre dove vai.');
     const fov = $('m-fov');
     fov.value = this.cfg.fov;
     $('m-fovlbl').textContent = this.cfg.fov + '°';

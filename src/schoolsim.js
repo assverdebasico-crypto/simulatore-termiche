@@ -72,8 +72,41 @@ export function makeFlight(env, lesson, variant) {
   return f;
 }
 
+// il decollo della dimostrazione: qualche secondo di volo dal decollo scelto, poi si salta alla zona sul mare
+export const TAKEOFF_DUR = 9;
+function takeoffFrames(env, wing) {
+  const to = env.takeoff;
+  const f = new Flight(env.terrain, calmAtmo, env.sites, null);
+  f.incidents = 0;
+  f.reset(wing, to, env.heading ?? to.heading);
+  const out = [];
+  const inp = { bL: 0.08, bR: 0.08, bar: 0, ws: 0 };
+  for (let i = 0; i <= TAKEOFF_DUR * 120 && f.state === 'flying'; i++) {
+    if (i % 2 === 0) out.push(frameOf(f, inp));
+    f.step(1 / 120, inp);
+  }
+  return out;
+}
+
 // vola la dimostrazione (o una variante) e restituisce la registrazione
 export function simulate(lesson, variant, env) {
+  const rec = simulateManeuver(lesson, variant, env);
+  if (!env.takeoff) { rec.cut = 0; return rec; }
+  // davanti: il decollo; poi un salto (trasferimento e salita in termica) fino alla zona delle manovre
+  const pre = takeoffFrames(env, WINGS[rec.wing]);
+  const T = pre.length ? pre[pre.length - 1].t + 1 / REC_HZ : 0;
+  const sh = (a) => a.forEach((x) => { x.t += T; });
+  sh(rec.frames); sh(rec.phases); sh(rec.says); sh(rec.marks); sh(rec.events);
+  rec.frames = pre.concat(rec.frames);
+  rec.phases.unshift({ t: 0, label: 'decollo' });
+  rec.says.unshift({ t: 0, key: 'to', text: `Decollo da ${env.takeoff.name}. Si va verso il mare davanti a Letojanni: le manovre si provano solo sopra l'acqua, con quota e spazio.`, cue: '' },
+    { t: T, key: 'cut', text: 'Dopo il trasferimento e un paio di termiche, siamo sopra la zona, a milleduecento metri.', cue: '' });
+  rec.cut = T;
+  rec.dur += T;
+  return rec;
+}
+
+function simulateManeuver(lesson, variant, env) {
   const f = makeFlight(env, lesson, variant);
   const rec = { lesson: lesson.id, variant: variant ? variant.id : '', wing: f.wing.id, frames: [], phases: [], says: [], marks: [], dur: lesson.dur };
   const S = pilotContext(rec, f);

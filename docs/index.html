@@ -14,7 +14,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Termiche">
-<link rel="stylesheet" href="css/app.css?v=e04f2cdf">
+<link rel="stylesheet" href="css/app.css?v=b3af14f7">
 </head>
 <body>
 <canvas id="view"></canvas>
@@ -43,24 +43,24 @@
     <div class="cam" id="h-cam"></div>
   </div>
   <div id="h-wing" class="wingchip"></div>
-  <div id="ret-head" class="ret head"></div>
-  <div id="ret-track" class="ret track"></div>
 </div>
 <div id="ctrls" class="hidden">
   <div id="c-left" class="cbar brake left">
     <div class="cpct" id="c-lp">0%</div>
-    <div class="track"><div class="fill" id="c-lf"></div><i class="mk m1"><em>spalle</em></i><i class="mk m2"><em>fianchi</em></i><i class="stallz"></i><i class="ghost hidden" id="g-l"></i></div>
+    <div class="cbox"><div class="track"><i class="bline"></i><i class="mk m1"><em>spalle</em></i><i class="mk m2"><em>fianchi</em></i><i class="stallz"></i>
+      <div class="hand" id="c-lh"></div><div class="hand ghost hidden" id="g-l"></div></div></div>
     <div class="clbl">freno sx</div>
+  </div>
+  <div id="c-right" class="cbar brake right">
+    <div class="cpct" id="c-rp">0%</div>
+    <div class="cbox"><div class="track"><i class="bline"></i><i class="mk m1"><em>spalle</em></i><i class="mk m2"><em>fianchi</em></i><i class="stallz"></i>
+      <div class="hand" id="c-rh"></div><div class="hand ghost hidden" id="g-r"></div></div></div>
+    <div class="clbl">freno dx</div>
   </div>
   <div id="c-acc" class="cbar acc">
     <div class="cpct" id="c-ap">0%</div>
     <div class="track"><div class="fill" id="c-af"></div><i class="ghost acc hidden" id="g-a"></i></div>
     <div class="clbl">acc. ↑</div>
-  </div>
-  <div id="c-right" class="cbar brake right">
-    <div class="cpct" id="c-rp">0%</div>
-    <div class="track"><div class="fill" id="c-rf"></div><i class="mk m1"><em>spalle</em></i><i class="mk m2"><em>fianchi</em></i><i class="stallz"></i><i class="ghost hidden" id="g-r"></i></div>
-    <div class="clbl">freno dx</div>
   </div>
 </div>
 <div id="cockpit" class="hidden">
@@ -101,7 +101,6 @@
     <span><b>Scuola manovre</b>: <kbd>Spazio</kbd> pausa · <kbd>←</kbd><kbd>→</kbd> ±2 s · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> viste · trascina sullo spartito per spostarti nel tempo.</span>
     <span><b>Gamepad</b>: grilletti LT/RT freni, A o RB acceleratore, levetta destra sguardo, B riavvolgi, Y vista, croce su/giù velocità.</span>
     <span><b>Sguardo</b>: <kbd>Q</kbd> <kbd>E</kbd> o trascina la scena; doppio clic o <kbd>X</kbd> torna avanti. <kbd>F</kbd> cambia il campo visivo.</span>
-    <span><b>Mirini</b>: bianco = dove punta la vela (prua), ambra = dove stai andando davvero (rotta, con la discesa): se l'ambra è sotto un ostacolo, ci arrivi addosso.</span>
     <span><b>Tempo</b>: <kbd>B</kbd> riavvolgi 10 s (anche dopo un incidente) · <kbd>+</kbd> <kbd>−</kbd> velocità ×1…×32, sotto 60 m dal suolo torna da sola a ×1 · <kbd>1</kbd> ×1 · <kbd>T</kbd>/<kbd>Y</kbd> ora ±15 min.</span>
     <span><b>Altro</b>: <kbd>C</kbd> vista · <kbd>M</kbd> mappa (<kbd>U</kbd> mostra le scie sottovento) · <kbd>G</kbd> giornata · <kbd>K</kbd> suono · <kbd>L</kbd> nomi · <kbd>P</kbd> pausa · <kbd>R</kbd> rivola.</span>
   </div>
@@ -139,6 +138,8 @@
     <div class="row opt"><span class="k">turbolenza</span><div class="chips small" id="m-turb"></div></div>
     <div class="row opt"><span class="k">inconvenienti</span><div class="chips small" id="m-inc"></div></div>
     <div class="row opt"><span class="k">istruttore</span><div class="chips small" id="m-coach"></div></div>
+    <div class="row opt"><span class="k">voce</span><select id="m-voice"></select><button id="m-vtest" class="sec small">prova</button></div>
+    <div class="note" id="m-vnote"></div>
     <div class="row opt"><span class="k">grafica</span><div class="chips small" id="m-q"></div></div>
     <div class="row opt"><span class="k">visuale</span><input type="range" id="m-fov" min="70" max="150" step="5"><b id="m-fovlbl">100°</b></div>
     <div class="note" id="m-world"></div>
@@ -165,7 +166,9 @@
 <div id="school" class="hidden">
   <div class="sc-top">
     <div class="sc-title"><b id="sc-name"></b><span id="sc-variant"></span></div>
+    <div id="sc-zone" class="sc-zone hidden"></div>
     <div class="sc-btns">
+      <button id="sc-go" class="go small hidden">Inizia la manovra</button>
       <div class="seg" id="sc-views"></div>
       <button id="sc-pip" class="segb">3 viste</button>
       <div class="seg" id="sc-speeds"></div>
@@ -197,6 +200,7 @@
   <div class="d-events" id="sr-list-items"></div>
   <div class="btns">
     <button id="sr-again" class="go">Riprova</button>
+    <button id="sr-fly">Continua a volare</button>
     <button id="sr-demo">Rivedi la dimostrazione</button>
     <button id="sr-list">Altre manovre</button>
   </div>
@@ -250,6 +254,6 @@
   </div>
 </div>
 <noscript>Serve JavaScript e WebGL2.</noscript>
-<script type="module" src="js/app.766cf53c.js"></script>
+<script type="module" src="js/app.a8d30b24.js"></script>
 </body>
 </html>
