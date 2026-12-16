@@ -48,6 +48,9 @@ export class Menu {
       windFrom: 90,
       windKmh: 0,
       quality,
+      terrain: 'sat',
+      turb: 'real',
+      fov: 100,
     };
     try {
       const saved = JSON.parse(localStorage.getItem('termiche.cfg') || 'null');
@@ -57,13 +60,24 @@ export class Menu {
     this.buildWing();
     this.buildTime();
     chips($('m-q'), ['alta', 'media', 'bassa'].map((q) => ({ value: q, html: q })), quality, (q) => onQuality(q));
+    chips($('m-terrain'), [{ value: 'sat', html: 'satellite' }, { value: 'draw', html: 'disegnato' }], this.cfg.terrain,
+      (v) => { this.cfg.terrain = v; this.save(); onChange('terrain'); });
+    chips($('m-turb'), [{ value: 'off', html: 'spenta' }, { value: 'real', html: 'realistica' }, { value: 'forte', html: 'forte' }], this.cfg.turb,
+      (v) => { this.cfg.turb = v; this.save(); onChange('turb'); });
+    const fov = $('m-fov');
+    fov.value = this.cfg.fov;
+    $('m-fovlbl').textContent = this.cfg.fov + '°';
+    fov.oninput = () => { this.cfg.fov = +fov.value; $('m-fovlbl').textContent = fov.value + '°'; onChange('fov'); };
+    fov.onchange = () => this.save();
     $('m-go').onclick = () => { this.save(); onStart(this.cfg); };
   }
 
   save() {
-    const { takeoff, launch, wing, minutes, date } = this.cfg;
-    localStorage.setItem('termiche.cfg', JSON.stringify({ takeoff, launch, wing, minutes, date }));
+    const { takeoff, launch, wing, minutes, date, terrain, turb, fov } = this.cfg;
+    localStorage.setItem('termiche.cfg', JSON.stringify({ takeoff, launch, wing, minutes, date, terrain, turb, fov }));
   }
+
+  setWorldNote(html) { $('m-world').innerHTML = html; }
 
   get takeoff() { return this.sites.takeoffs.find((t) => t.id === this.cfg.takeoff); }
   get heading() { return LAUNCHES[this.cfg.takeoff][this.cfg.launch]?.hd ?? this.takeoff.heading; }

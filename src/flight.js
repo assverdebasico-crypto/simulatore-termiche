@@ -4,6 +4,8 @@ import { sinkRate } from './wings.js';
 import { LC } from './terrain.js';
 
 const SUBSTEP = 1 / 120;
+const SNAP_KEYS = ['x', 'y', 'z', 'psi', 'phi', 'pitch', 'pitchRate', 'vs', 'V', 'Vprev', 'vx', 'vy', 'vz', 'sink',
+  'stallTimer', 'stalled', 't', 'vario', 'wPrev', 'uPrev', 'vPrev', 'inCloud', 'agl', 'trackTimer'];
 
 export class Flight {
   constructor(terrain, atmosphere, sites, powerlines) {
@@ -11,6 +13,7 @@ export class Flight {
     this.atmo = atmosphere;
     this.sites = sites;
     this.powerlines = powerlines;
+    this.obstacles = null;
     this.listeners = {};
     this.air = { u: 0, v: 0, w: 0 };
     this.state = 'idle';
@@ -49,12 +52,42 @@ export class Flight {
     this.wPrev = undefined;
     this.inCloud = 0;
     this.input = { bL: 0, bR: 0, bar: 0 };
+    this.hist = [];
+    this.histTimer = 0;
+  }
+
+  // ------------------------------------------------ riavvolgimento
+  snapshot() {
+    const o = {};
+    for (const k of SNAP_KEYS) o[k] = this[k];
+    o.trackLen = this.track.length;
+    o.stats = { ...this.stats };
+    return o;
+  }
+
+  restore(o) {
+    for (const k of SNAP_KEYS) this[k] = o[k];
+    this.track.length = Math.min(this.track.length, o.trackLen);
+    this.stats = { ...o.stats };
+    this.state = 'flying';
+    this.result = null;
+    this.hist = this.hist.filter((h) => h.t <= o.t);
+  }
+
+  // torna indietro di 'sec' secondi; restituisce lo stato ripristinato (o null)
+  rewind(sec = 10) {
+    if (!this.hist.length) return null;
+    const target = this.t - sec;
+    let best = this.hist[0];
+    for (const h of this.hist) if (h.t <= target) best = h;
+    this.restore(best);
+    return best;
   }
 
   step(dt, input) {
     if (this.state !== 'flying') return;
     this.input = input;
-    let rem = Math.min(dt, 0.1);
+    let rem = Math.min(dt, 0.7);
     while (rem > 1e-6) {
       const h = Math.min(SUBSTEP, rem);
       this.integrate(h, input);
@@ -116,11 +149,20 @@ export class Flight {
     {
       const fx = Math.sin(this.psi), fy = Math.cos(this.psi), rx = fy, ry = -fx;
       const half = w.span * 0.42, zc = this.z + 1 + w.lines * 0.9;
-      const wL = this.atmo.vertical(this.x - rx * half, this.y - ry * half, zc);
-      const wR = this.atmo.vertical(this.x + rx * half, this.y + ry * half, zc);
-      this.wTipL = wL; this.wTipR = wR;
-      if (!this.stalled) this.phi += clamp((wL - wR) * 0.075, -0.35, 0.35) * dt * (w.id === 'enc' ? 1.3 : 1);
+      const xL = this.x - rx * half, yL = this.y - ry * half, xR = this.x + rx * half, yR = this.y + ry * half;
+      const wL = this.atmo.vertical(xL, yL, zc), wR = this.atmo.vertical(xR, yR, zc);
+      // raffiche su una sola semiala: scossoni di rollio (la vela EN-C reagisce di piu')
+      const gL = this.atmo.gustTip(xL, yL, this.z, this.t), gR = this.atmo.gustTip(xR, yR, this.z, this.t);
+      this.wTipL = wL + gL; this.wTipR = wR + gR;
+      const k = w.id === 'enc' ? 1.3 : 1;
+      if (!this.stalled) this.phi += (clamp((wL - wR) * 0.075, -0.35, 0.35) + clamp((gL - gR) * 0.17, -0.6, 0.6)) * dt * k;
     }
+    // raffiche orizzontali: piccole imbardate e variazioni di velocita' all'aria
+    if (this.air.turb > 0.3) {
+      const dU = (this.air.u - (this.uPrev ?? this.air.u)) * Math.cos(this.psi) - (this.air.v - (this.vPrev ?? this.air.v)) * Math.sin(this.psi);
+      this.psi = wrapPi(this.psi + clamp(dU * 0.02, -0.02, 0.02));
+    }
+    this.uPrev = this.air.u; this.vPrev = this.air.v;
     const dW = (this.air.w - (this.wPrev ?? this.air.w)) / dt;
     this.wPrev = this.air.w;
     this.pitchRate += clamp(-dW * 0.012, -0.5, 0.5);
@@ -139,6 +181,12 @@ export class Flight {
     this.y += this.vy * dt;
     this.z += this.vz * dt;
     this.t += dt;
+    this.histTimer -= dt;
+    if (this.histTimer <= 0) {
+      this.histTimer = 0.25;
+      this.hist.push(this.snapshot());
+      if (this.hist.length > 360) this.hist.shift();
+    }
     this.stats.dist += Math.hypot(this.x - ox, this.y - oy);
     this.stats.maxZ = Math.max(this.stats.maxZ, this.z);
     this.stats.minZ = Math.min(this.stats.minZ, this.z);
@@ -165,6 +213,10 @@ export class Flight {
     const hg = this.terrain.height(this.x, this.y);
     const ground = Math.max(hg, 0);
     this.agl = this.z - ground;
+    if (this.obstacles) {
+      const bh = this.obstacles.buildingHeight(this.x, this.y);
+      if (bh > 0 && this.agl < bh) return this.finish('building');
+    }
     if (this.z <= ground) {
       this.z = ground;
       this.finish(hg < 0.05 ? 'sea' : 'ground');
@@ -189,6 +241,8 @@ export class Flight {
     let verdict, grade;
     if (kind === 'powerline') {
       verdict = 'Collisione con una linea elettrica'; grade = 'bad';
+    } else if (kind === 'building') {
+      verdict = 'Collisione con un edificio'; grade = 'bad';
     } else if (kind === 'sea') {
       verdict = 'Ammaraggio'; grade = 'bad';
     } else if (vzImpact > 4.5 || vg > 15 || (slope > 32 && vzImpact > 2.5)) {
@@ -196,6 +250,8 @@ export class Flight {
     } else if (inLZ) {
       if (vzImpact < 1.4 && vg < 9) { verdict = 'Atterraggio perfetto in campo'; grade = 'top'; }
       else { verdict = 'Atterraggio in campo, un po\' duro'; grade = 'ok'; }
+    } else if (cls === LC.WOOD) {
+      verdict = 'Fuori campo: sugli alberi'; grade = 'warn';
     } else if (cls === LC.TOWN || cls === LC.ROAD || cls === LC.RAIL) {
       verdict = 'Fuori campo: in paese o su strada'; grade = 'bad';
     } else if (slope > 25) {

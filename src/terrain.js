@@ -1,6 +1,7 @@
 // Terreno: caricamento delle heightmap, interrogazioni di quota, costruzione delle mesh.
 import * as THREE from 'three';
 import { clamp, periodicNoise, fbmNoise } from './util.js';
+import { SAT_GLSL_DECL, bindSatUniforms } from './satellite.js';
 
 export const LC = { SEA: 0, BEACH: 1, TOWN: 2, CROP: 3, GRASS: 4, SCRUB: 5, WOOD: 6, ROCK: 7, GRAVEL: 8, ROAD: 9, RAIL: 10, PITCH: 11 };
 export const LC_NAMES = ['mare', 'spiaggia', 'paese', 'coltivi', 'prato', 'macchia', 'bosco', 'roccia', 'greto', 'strada', 'ferrovia', 'decollo'];
@@ -133,11 +134,19 @@ export function makeDetailTexture(renderer) {
 }
 
 // iniezione GLSL comune: dettaglio procedurale, secchezza stagionale, neve
-function patchTerrainMaterial(mat, shared) {
+function patchTerrainMaterial(mat, shared, sat, layers) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uDetail = shared.uDetail;
     sh.uniforms.uDryness = shared.uDryness;
     sh.uniforms.uSnowLine = shared.uSnowLine;
+    sh.uniforms.uWake = shared.uWake;
+    sh.uniforms.uWakeBox = shared.uWakeBox;
+    if (sat) bindSatUniforms(sh, sat, layers);
+    else sh.uniforms.uSatMix = { value: 0 };
+    // composizione degli strati satellitari, elencati dal piu' grossolano al piu' fine
+    const satCode = sat ? layers.map((n, i) => i === 0
+      ? `vec4 sc = sat_${n}(sp);`
+      : `{ vec4 s2 = sat_${n}(sp); sc.rgb = mix(sc.rgb, s2.rgb, s2.a); sc.a = max(sc.a, s2.a); }`).join('\n') : 'vec4 sc = vec4(0.0);';
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying float vNUp;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -146,36 +155,55 @@ function patchTerrainMaterial(mat, shared) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vWPos; varying float vNUp;
-        uniform sampler2D uDetail; uniform float uDryness; uniform float uSnowLine;`)
+        uniform sampler2D uDetail; uniform float uDryness; uniform float uSnowLine; uniform float uSatMix;
+        uniform sampler2D uWake; uniform vec4 uWakeBox;
+        ${sat ? SAT_GLSL_DECL(layers) : ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         {
+          vec2 sp = vec2(vWPos.x, -vWPos.z);
+          ${satCode}
+          float sm = uSatMix * sc.a;
           float dist = length(vWPos - cameraPosition);
           vec3 n1 = texture2D(uDetail, vWPos.xz / 41.0).rgb;
           vec3 n2 = texture2D(uDetail, vWPos.xz / 9.7).rgb;
           float fine = 1.0 - smoothstep(150.0, 1800.0, dist);
           float d = (n1.r - 0.5) * 0.22 + ((n2.g - 0.5) * 0.24 + (n2.b - 0.5) * 0.16) * fine;
-          vec3 c = diffuseColor.rgb * (1.0 + d);
+          vec3 c = diffuseColor.rgb;
+          // le foto hanno gia' le loro ombre: le schiarisco un poco e tolgo il dettaglio procedurale
+          vec3 satc = sc.rgb * 1.12;
+          c = mix(c, satc, sm);
+          c *= 1.0 + d * (1.0 - 0.75 * sm);
           float veg = smoothstep(0.004, 0.03, c.g - max(c.r * 0.93, c.b * 1.05));
           float lum = dot(c, vec3(0.40, 0.48, 0.12));
           vec3 dry = vec3(lum * 1.32, lum * 1.08, lum * 0.62);
-          c = mix(c, dry, uDryness * veg * (0.55 + 0.45 * n1.g));
+          c = mix(c, dry, uDryness * veg * (0.55 + 0.45 * n1.g) * (1.0 - sm));
           float snow = smoothstep(uSnowLine - 120.0, uSnowLine + 180.0, vWPos.y + (n1.b - 0.5) * 420.0)
                      * smoothstep(0.55, 0.85, vNUp);
           c = mix(c, vec3(0.80, 0.82, 0.86), snow);
+          if (uWakeBox.w > 0.5) {
+            vec2 wu = (sp - uWakeBox.xy) / uWakeBox.z;
+            if (wu.x > 0.0 && wu.y > 0.0 && wu.x < 1.0 && wu.y < 1.0) {
+              float wv = texture2D(uWake, wu).r * 2.5;   // m/s
+              vec2 eb = smoothstep(vec2(0.0), vec2(0.08), wu) * smoothstep(vec2(1.0), vec2(0.92), wu);
+              float a = smoothstep(0.35, 1.6, wv) * eb.x * eb.y;
+              vec3 tint = mix(vec3(1.0, 0.85, 0.15), vec3(1.0, 0.12, 0.08), smoothstep(0.8, 1.8, wv));
+              c = mix(c, tint * 0.9, a * 0.7);
+            }
+          }
           diffuseColor.rgb = c;
         }`);
   };
-  mat.customProgramCacheKey = () => 'terrain-v1';
+  mat.customProgramCacheKey = () => 'terrain-v3-' + (sat ? layers.join('-') : 'nosat');
 }
 
 // ---------------------------------------------------------------- mesh vicina (a blocchi, con "gonne")
-export function buildNearMesh(terrain, texture, shared, stride = 1, chunk = 96) {
+export function buildNearMesh(terrain, texture, shared, stride = 1, chunk = 96, sat = null) {
   const hf = terrain.near;
   const nxs = Math.floor((hf.nx - 1) / stride) + 1;
   const nys = Math.floor((hf.ny - 1) / stride) + 1;
   const ex = hf.x1 - hf.x0, ey = hf.y1 - hf.y0;
   const mat = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.97, metalness: 0.0 });
-  patchTerrainMaterial(mat, shared);
+  patchTerrainMaterial(mat, shared, sat, ['near', 'core']);
   const group = new THREE.Group();
   group.name = 'terreno-vicino';
   const SKIRT = 120;
@@ -241,7 +269,7 @@ export function buildNearMesh(terrain, texture, shared, stride = 1, chunk = 96) 
 }
 
 // ---------------------------------------------------------------- mesh lontana (Etna, Peloritani, Calabria)
-export function buildFarMesh(terrain, texture, shared) {
+export function buildFarMesh(terrain, texture, shared, sat = null) {
   const hf = terrain.far, near = terrain.near;
   const ex = hf.x1 - hf.x0, ey = hf.y1 - hf.y0;
   const nv = hf.nx * hf.ny;
@@ -278,7 +306,7 @@ export function buildFarMesh(terrain, texture, shared) {
   geo.setIndex(idx);
   geo.computeBoundingSphere();
   const mat = new THREE.MeshStandardMaterial({ map: texture, roughness: 1.0, metalness: 0.0 });
-  patchTerrainMaterial(mat, shared);
+  patchTerrainMaterial(mat, shared, sat, ['far']);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'terreno-lontano';
   mesh.receiveShadow = false;

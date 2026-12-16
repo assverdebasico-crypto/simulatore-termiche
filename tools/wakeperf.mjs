@@ -1,0 +1,24 @@
+import fs from 'fs';
+const root = '/home/claude/sim';
+globalThis.document = undefined;
+const { Heightfield, Terrain } = await import(root + '/src/terrain.js');
+const { Day, DEFAULT_DAY, seaTempFor } = await import(root + '/src/day.js');
+const { Atmosphere } = await import(root + '/src/atmosphere.js');
+const { ObstacleField, WakeOverlay } = await import(root + '/src/turbulence.js');
+const { parseOverpass } = await import(root + '/src/buildings.js');
+const THREE = await import('three');
+const D = root + '/docs/data/';
+const meta = JSON.parse(fs.readFileSync(D + 'terrain.json'));
+const raw = (f) => Buffer.from(fs.readFileSync(D + f, 'utf8').trim(), 'base64');
+const u16 = (f) => { const b = raw(f); return new Uint16Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
+const terrain = new Terrain(meta, new Heightfield(meta.near, u16(meta.near.file)), new Heightfield(meta.far, u16(meta.far.file)), new Uint8Array(raw(meta.near.landcover)));
+const sites = JSON.parse(fs.readFileSync(D + 'sites.json'));
+const ob = new ObstacleField(terrain); ob.setBuildings(parseOverpass(JSON.parse(fs.readFileSync('/home/claude/testdata/overpass.json')), sites.origin));
+const day = new Day({ ...DEFAULT_DAY, tsea: seaTempFor(110), w0kmh: 20, w0dir: 270 });
+const atmo = new Atmosphere(terrain, day); atmo.obstacles = ob; atmo.refreshDiag();
+const wo = new WakeOverlay(atmo, { uWake: { value: null }, uWakeBox: { value: new THREE.Vector4() } });
+wo.toggle(true);
+const t0 = performance.now(); let frames = 0;
+while (!wo.fresh) { wo.update(0, 0); frames++; }
+console.log('overlay', frames, 'fotogrammi', ((performance.now() - t0) / frames).toFixed(1), 'ms per fotogramma');
+let nz = 0; for (const v of wo.data) if (v > 50) nz++; console.log('celle turbolente', nz);

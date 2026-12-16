@@ -2,6 +2,7 @@
 // ascendenza dinamica sui pendi al vento, discendenza e turbolenza di sottovento.
 import { DEG, clamp, smoothstep } from './util.js';
 import { ThermalField } from './thermals.js';
+import { gust, obstacleWake } from './turbulence.js';
 
 export class Atmosphere {
   constructor(terrain, day) {
@@ -18,6 +19,13 @@ export class Atmosphere {
     this.field.diag = this.diag;
     this.br = { k: 0, max: 0 };
     this.tmp = { u: 0, v: 0 };
+    this.tmpLow = { u: 0, v: 0 };
+    this.obstacles = null;      // ObstacleField (edifici, boschi)
+    this.turbScale = 1;         // 0 = niente turbolenza meccanica, 1 = realistica, 1.6 = forte
+    this.stab = 1; this.stabRotor = 1;
+    this.adv = [0, 0];          // spostamento accumulato delle raffiche trasportate dal vento
+    this.wake = { sig: 0, def: 0, wm: 0, H: 0, kind: 0, L: 10 };
+    this.turb = { sO: 0, LO: 10, sR: 0, sM: 0 };
   }
 
   // sun: direzione del sole in coordinate locali (x est, y nord, z su)
@@ -35,6 +43,10 @@ export class Atmosphere {
     this.field.diag = this.diag;
     this.br = this.day.breeze(this.day.minutes, this.doy);
     this.field.breeze = this.br;
+    // stabilita': convezione forte rimescola e accorcia le scie; brezza di mare (aria fresca, stabile) le allunga
+    const ws = this.diag.wstar || 0;
+    this.stab = clamp(1.3 - 0.22 * ws + 0.3 * this.br.k, 0.7, 1.6);
+    this.stabRotor = clamp(1.35 - 0.18 * ws, 0.8, 1.5);
   }
 
   stepField(h) {
@@ -44,6 +56,8 @@ export class Atmosphere {
   }
 
   update(dt) {
+    const sw = this.day.surfaceWind();
+    this.adv[0] += sw[0] * dt; this.adv[1] += sw[1] * dt;
     this.acc += dt;
     let n = 0;
     while (this.acc >= 0.5 && n < 8) { this.acc -= 0.5; this.stepField(0.5); n++; }
@@ -122,8 +136,10 @@ export class Atmosphere {
     let w = dot > 0 ? 0.55 * dot * Math.exp(-a / 170) : 0.7 * dot * Math.exp(-a / 260);
     w = clamp(w, -3.5, 4);
     const lee = U > 1 ? clamp(-dot / (0.22 * U), 0, 1) * Math.exp(-a / 320) : 0;
+    // distacco della vena d'aria: sui pendii di sottovento ripidi si formano rotori
+    const sep = smoothstep(0.2, 0.55, Math.hypot(gx, gy));
     void wind;
-    return { w, lee, U };
+    return { w, lee, U, sep };
   }
 
   vertical(x, y, z) {
@@ -141,20 +157,61 @@ export class Atmosphere {
     const d = this.diag;
     if (z < d.zi && d.wstar > 0.3) w -= 0.12 * d.wstar * (1 - smoothstep(d.zi - 150, d.zi, z));
     w += dyn.w + out.front;
-    // turbolenza: sottovento + meccanica vicino al suolo
+    const ts = this.turbScale;
     const U = Math.hypot(out.u, out.v);
-    const A = 0.2 * (dyn.U || U) * dyn.lee + 0.05 * U * Math.exp(-out.agl / 80);
-    if (A > 0.01) {
-      const n1 = Math.sin(t * 1.7 + x * 0.013) * 0.55 + Math.sin(t * 3.1 + y * 0.021 + 1.3) * 0.3 + Math.sin(t * 5.3 + (x + y) * 0.03) * 0.15;
-      const n2 = Math.sin(t * 2.3 - y * 0.017 + 0.7) * 0.6 + Math.sin(t * 4.1 + x * 0.025) * 0.4;
-      w += A * n1;
-      out.u += A * 0.8 * n2;
-      out.v += A * 0.8 * n1;
+    const T = this.turb;
+    // 1) scie di edifici, boschi e abitato
+    const wk = this.wake;
+    wk.sig = 0; wk.def = 0; wk.wm = 0; wk.kind = 0;
+    if (ts > 0 && this.obstacles && out.agl < 85) {
+      const low = this.windAt(x, y, Math.max(this.terrain.height(x, y), 0) + 10, this.tmpLow);
+      obstacleWake(this.obstacles, this.terrain, x, y, z, low.u, low.v, this.stab, wk);
+      out.u *= 1 - 0.9 * wk.def * Math.min(1, ts);
+      out.v *= 1 - 0.9 * wk.def * Math.min(1, ts);
+      w += wk.wm * ts;
     }
+    T.sO = wk.sig * ts; T.LO = wk.L;
+    // 2) rotore dietro le creste (piu' forte con vento forte, pendio ripido e aria stabile)
+    T.sR = ts * 0.32 * (dyn.U || U) * dyn.lee * this.stabRotor * (0.35 + 0.65 * dyn.sep);
+    // 3) turbolenza meccanica vicino al suolo e piccole bolle nello strato convettivo
+    const inBL = z < d.zi ? smoothstep(25, 160, out.agl) : 0;
+    T.sM = ts * (0.08 * U * Math.exp(-out.agl / 70) + 0.09 * (d.wstar || 0) * inBL);
+    const ax = this.adv[0], ay = this.adv[1];
+    if (T.sO > 0.01) {
+      const L = T.LO;
+      const px = (x - ax) / L, py = (y - ay) / L, pz = z / L * 1.3 + t * 0.35;
+      w += T.sO * 0.8 * gust(px, py, pz);
+      out.u += T.sO * gust(px + 31.7, py, pz);
+      out.v += T.sO * gust(px, py - 23.1, pz);
+    }
+    if (T.sR > 0.01) {
+      const px = (x - ax) / 38, py = (y - ay) / 38, pz = z / 30 + t * 0.12;
+      w += T.sR * gust(px + 101, py, pz);
+      out.u += T.sR * 0.8 * gust(px, py + 57, pz);
+      out.v += T.sR * 0.8 * gust(px - 77, py, pz);
+    }
+    if (T.sM > 0.01) {
+      const px = (x - ax) / 24, py = (y - ay) / 24, pz = z / 20 + t * 0.2;
+      w += T.sM * 0.7 * gust(px - 200, py, pz);
+      out.u += T.sM * 0.6 * gust(px, py + 300, pz);
+    }
+    out.turb = Math.sqrt(T.sO * T.sO + T.sR * T.sR + T.sM * T.sM);
+    out.wakeKind = T.sO > 0.4 ? wk.kind : 0;
+    out.rotor = T.sR;
     out.w = w;
     out.suck = suck.v;
     out.lee = dyn.lee;
     return out;
+  }
+
+  // raffica verticale nel punto (per le estremita' dell'ala): usa le intensita' calcolate da airAt
+  gustTip(x, y, z, t) {
+    const T = this.turb, ax = this.adv[0], ay = this.adv[1];
+    let w = 0;
+    if (T.sO > 0.01) { const L = T.LO; w += T.sO * 0.8 * gust((x - ax) / L, (y - ay) / L, z / L * 1.3 + t * 0.35); }
+    if (T.sR > 0.01) w += T.sR * gust((x - ax) / 38 + 101, (y - ay) / 38, z / 30 + t * 0.12);
+    if (T.sM > 0.01) w += T.sM * 0.7 * gust((x - ax) / 24 - 200, (y - ay) / 24, z / 20 + t * 0.2);
+    return w;
   }
 
   cloudDensity(x, y, z) { return this.field.cloudDensity(x, y, z); }

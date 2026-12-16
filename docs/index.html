@@ -14,7 +14,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Termiche">
-<link rel="stylesheet" href="css/app.css?v=b51dfe30">
+<link rel="stylesheet" href="css/app.css?v=9c81d3c7">
 </head>
 <body>
 <canvas id="view"></canvas>
@@ -31,15 +31,35 @@
   </div>
   <div class="hud-tr">
     <div><b id="h-time">12:00</b> · <span id="h-sun"></span></div>
-    <button id="h-day" class="hbtn">Giornata <kbd>G</kbd></button>
+    <div class="hbtns">
+      <button id="h-rew" class="hbtn" title="Riavvolgi di 10 secondi (B)">⟲ 10 s</button>
+      <button id="h-slow" class="hbtn" title="Più lento (−)">−</button>
+      <button id="h-speed" class="hbtn speed" title="Velocità normale (1)">×1</button>
+      <button id="h-fast" class="hbtn" title="Più veloce (+)">+</button>
+      <button id="h-day" class="hbtn">Giornata <kbd>G</kbd></button>
+    </div>
   </div>
   <div class="hud-bl">
-    <div class="ctl">
-      <div class="brk"><div id="h-bl"></div></div>
-      <div class="brk"><div id="h-br"></div></div>
-      <div class="acc"><div id="h-bar"></div></div>
-    </div>
     <div class="cam" id="h-cam"></div>
+  </div>
+  <div id="ret-head" class="ret head"></div>
+  <div id="ret-track" class="ret track"></div>
+</div>
+<div id="ctrls" class="hidden">
+  <div id="c-left" class="cbar brake left">
+    <div class="cpct" id="c-lp">0%</div>
+    <div class="track"><div class="fill" id="c-lf"></div><i class="mk m1"><em>spalle</em></i><i class="mk m2"><em>fianchi</em></i><i class="stallz"></i></div>
+    <div class="clbl">freno sx</div>
+  </div>
+  <div id="c-acc" class="cbar acc">
+    <div class="cpct" id="c-ap">0%</div>
+    <div class="track"><div class="fill" id="c-af"></div></div>
+    <div class="clbl">acc. ↑</div>
+  </div>
+  <div id="c-right" class="cbar brake right">
+    <div class="cpct" id="c-rp">0%</div>
+    <div class="track"><div class="fill" id="c-rf"></div><i class="mk m1"><em>spalle</em></i><i class="mk m2"><em>fianchi</em></i><i class="stallz"></i></div>
+    <div class="clbl">freno dx</div>
   </div>
 </div>
 <div id="cockpit" class="hidden">
@@ -49,16 +69,15 @@
   <div class="ck"><span class="k" id="ck-basek">base cumuli</span><b id="ck-base">–</b><span id="ck-dbase"></span></div>
   <div class="ck"><span class="k">velocità al suolo</span><b id="ck-gs">–</b><span id="ck-as"></span></div>
   <div class="ck"><span class="k"><span class="arrow" id="ck-lzarrow">▲</span> atterraggio</span><b id="ck-lz">–</b><span id="ck-need"></span></div>
+  <div class="ck"><span class="k">aria</span><b id="ck-turb">calma</b><span id="ck-turbw"></span></div>
 </div>
 <canvas id="minimap" class="hidden"></canvas>
 <div id="cloudfog"></div>
 <div id="map-full" class="hidden"><canvas id="map-canvas"></canvas><div class="map-hint">M o tocca per chiudere</div></div>
 
 <div id="touch" class="hidden">
-  <div id="t-left" class="tbtn side left"><span>freno<br>sinistro</span></div>
-  <div id="t-right" class="tbtn side right"><span>freno<br>destro</span></div>
-  <div id="t-bar" class="tbtn bar"><span>acceleratore</span></div>
   <div class="tsmall">
+    <button id="t-rew" aria-label="Riavvolgi">⟲</button>
     <button id="t-pause" aria-label="Pausa">II</button>
     <button id="t-cam" aria-label="Vista">◎</button>
     <button id="t-map" aria-label="Mappa">▦</button>
@@ -66,6 +85,20 @@
 </div>
 
 <div id="toast" class="toast"></div>
+<div id="satcredit" class="hidden">Immagini © Esri, Maxar, Earthstar Geographics</div>
+<div id="help" class="panel center hidden">
+  <h2>Comandi</h2>
+  <div class="keys big">
+    <span><b>Freni</b>: <kbd>←</kbd> <kbd>→</kbd> (o <kbd>A</kbd> <kbd>D</kbd>), tenuti più a lungo tirano di più. <kbd>↓</kbd>/<kbd>S</kbd> tutti e due. Con mouse o dito trascina in basso le barre ai lati: rilasciando torni a mani alte.</span>
+    <span><b>Acceleratore</b>: <kbd>↑</kbd>, <kbd>W</kbd> o <kbd>Spazio</kbd>, oppure spingi in alto la barra «acc.» vicino al freno sinistro.</span>
+    <span><b>Gamepad</b>: grilletti LT/RT freni, A o RB acceleratore, levetta destra sguardo, B riavvolgi, Y vista, croce su/giù velocità.</span>
+    <span><b>Sguardo</b>: <kbd>Q</kbd> <kbd>E</kbd> o trascina la scena; doppio clic o <kbd>X</kbd> torna avanti. <kbd>F</kbd> cambia il campo visivo.</span>
+    <span><b>Mirini</b>: bianco = dove punta la vela (prua), ambra = dove stai andando davvero (rotta, con la discesa): se l'ambra è sotto un ostacolo, ci arrivi addosso.</span>
+    <span><b>Tempo</b>: <kbd>B</kbd> riavvolgi 10 s (anche dopo un incidente) · <kbd>+</kbd> <kbd>−</kbd> velocità ×1…×32, sotto 60 m dal suolo torna da sola a ×1 · <kbd>1</kbd> ×1 · <kbd>T</kbd>/<kbd>Y</kbd> ora ±15 min.</span>
+    <span><b>Altro</b>: <kbd>C</kbd> vista · <kbd>M</kbd> mappa (<kbd>U</kbd> mostra le scie sottovento) · <kbd>G</kbd> giornata · <kbd>K</kbd> suono · <kbd>L</kbd> nomi · <kbd>P</kbd> pausa · <kbd>R</kbd> rivola.</span>
+  </div>
+  <div class="btns"><button id="help-close" class="go">Chiudi</button></div>
+</div>
 
 <div id="menu" class="panel side hidden">
   <h1>Simulatore termiche</h1>
@@ -93,16 +126,22 @@
     <button id="m-day" class="sec">Imposta la giornata (vento, curva di stato, nubi…)</button>
   </section>
   <section>
-    <label>Grafica</label>
-    <div class="chips small" id="m-q"></div>
+    <label>Mondo e visuale</label>
+    <div class="row opt"><span class="k">terreno</span><div class="chips small" id="m-terrain"></div></div>
+    <div class="row opt"><span class="k">turbolenza</span><div class="chips small" id="m-turb"></div></div>
+    <div class="row opt"><span class="k">grafica</span><div class="chips small" id="m-q"></div></div>
+    <div class="row opt"><span class="k">visuale</span><input type="range" id="m-fov" min="70" max="150" step="5"><b id="m-fovlbl">100°</b></div>
+    <div class="note" id="m-world"></div>
   </section>
   <button id="m-go" class="go">Decolla</button>
   <div class="keys">
-    <span><kbd>←</kbd><kbd>→</kbd> o <kbd>A</kbd><kbd>D</kbd> freni (tieni = virata più stretta)</span>
-    <span><kbd>↓</kbd>/<kbd>S</kbd> entrambi · <kbd>↑</kbd>/<kbd>W</kbd> acceleratore</span>
-    <span><kbd>C</kbd> vista · <kbd>M</kbd> mappa · <kbd>P</kbd> pausa · <kbd>R</kbd> rivola · <kbd>K</kbd> suono · <kbd>G</kbd> giornata · <kbd>T</kbd>/<kbd>Y</kbd> ora ±15'</span>
+    <span><kbd>←</kbd><kbd>→</kbd> o <kbd>A</kbd><kbd>D</kbd> freni (tieni = virata più stretta) · oppure trascina le barre ai lati</span>
+    <span><kbd>↓</kbd>/<kbd>S</kbd> entrambi · <kbd>↑</kbd>/<kbd>W</kbd>/<kbd>Spazio</kbd> acceleratore · gamepad: grilletti = freni</span>
+    <span><kbd>Q</kbd><kbd>E</kbd> o trascina la scena: guardati intorno · <kbd>X</kbd> sguardo avanti · <kbd>F</kbd> campo visivo</span>
+    <span><kbd>B</kbd> riavvolgi 10 s · <kbd>+</kbd><kbd>−</kbd> velocità fino a ×32 · <kbd>1</kbd> ×1 · <kbd>U</kbd> scie sulla mappa</span>
+    <span><kbd>C</kbd> vista · <kbd>M</kbd> mappa · <kbd>P</kbd> pausa · <kbd>R</kbd> rivola · <kbd>K</kbd> suono · <kbd>G</kbd> giornata · <kbd>T</kbd>/<kbd>Y</kbd> ora ±15' · <kbd>H</kbd> comandi</span>
   </div>
-  <div class="credits">Terreno: Copernicus DEM GLO-30 (© DLR, Airbus DS, ESA/UE) · Mappa: © OpenStreetMap contributors</div>
+  <div class="credits" id="m-credits">Terreno: Copernicus DEM GLO-30 (© DLR, Airbus DS, ESA/UE) · Mappa ed edifici: © OpenStreetMap contributors (ODbL) · Immagini satellitari: © Esri, Maxar, Earthstar Geographics e la comunità GIS</div>
 </div>
 
 <div id="pause" class="panel center hidden">
@@ -120,6 +159,7 @@
   <div class="grid" id="d-stats"></div>
   <div class="btns">
     <button id="d-again" class="go">Rivola</button>
+    <button id="d-rew">⟲ 10 s prima</button>
     <button id="d-map">Mappa e traccia</button>
     <button id="d-menu">Menu</button>
   </div>
@@ -151,6 +191,6 @@
   </div>
 </div>
 <noscript>Serve JavaScript e WebGL2.</noscript>
-<script type="module" src="js/app.7d4eb456.js"></script>
+<script type="module" src="js/app.9f218621.js"></script>
 </body>
 </html>

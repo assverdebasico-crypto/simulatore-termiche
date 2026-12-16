@@ -22,8 +22,14 @@ import { Menu, showPause, showDebrief, hideDebrief } from './ui.js';
 import { WINGS } from './wings.js';
 import { localToUTC, seasonParams, dayOfYear, sunPosition } from './sun.js';
 import { compass, hhmm, DEG } from './util.js';
+import { Satellite } from './satellite.js';
+import { ObstacleField, WakeOverlay } from './turbulence.js';
+import { loadBuildings, buildBuildingMeshes } from './buildings.js';
 
-const VERSION = 'tappa 2 · v2.0';
+const VERSION = 'tappa 2½ · v2.5';
+const SPEEDS = [1, 2, 4, 8, 16, 32];
+const TURB = { off: 0, real: 1, forte: 1.6 };
+const FOVS = [80, 100, 125, 150];
 const QUALITY = {
   alta: { stride: 1, tex: '4k', shadow: 4096, pr: 2 },
   media: { stride: 1, tex: '2k', shadow: 2048, pr: 1.5 },
@@ -107,10 +113,14 @@ async function main() {
   await new Promise((r) => setTimeout(r, 20));
 
   // ------------------------------------------------------------ scena
-  const shared = { uDetail: { value: makeDetailTexture(renderer) }, uDryness: { value: 0 }, uSnowLine: { value: 1800 } };
-  const near = buildNearMesh(terrain, nearTex, shared, Q.stride);
+  const shared = {
+    uDetail: { value: makeDetailTexture(renderer) }, uDryness: { value: 0 }, uSnowLine: { value: 1800 },
+    uWake: { value: null }, uWakeBox: { value: new THREE.Vector4(0, 0, 1, 0) },
+  };
+  const sat = new Satellite(renderer, sites.origin);
+  const near = buildNearMesh(terrain, nearTex, shared, Q.stride, 96, sat);
   scene.add(near.group);
-  const far = buildFarMesh(terrain, farTex, shared);
+  const far = buildFarMesh(terrain, farTex, shared, sat);
   scene.add(far.mesh);
   const sea = createSea(renderer, terrain, makeDepthTexture(terrain));
   scene.add(sea.mesh);
@@ -148,7 +158,8 @@ async function main() {
   const map = new MapView(mapImg, terrain, sites, features);
 
   // ------------------------------------------------------------ stato, tempo, giornata
-  const st = { mode: 'menu', paused: false, date: '', minutes: 750, t: 0, sunTimer: 0, warnTimer: 0, shadowTimer: 0, fps: 60, panelPaused: false };
+  const st = { mode: 'menu', paused: false, date: '', minutes: 750, t: 0, sunTimer: 0, warnTimer: 0, shadowTimer: 0, fps: 60, panelPaused: false, speed: 1 };
+  const obstacles = new ObstacleField(terrain);
   let day = null, atmo = null, flight = null, menu = null, dayPanel = null;
 
   const sunAtFor = (date) => (m) => {
@@ -202,6 +213,45 @@ async function main() {
     }
     if (what === 'wing') ensureGlider(WINGS[c.wing]);
     if (what === 'takeoff') rig.snap();
+    if (what === 'terrain') applyTerrain();
+    if (what === 'turb') atmo.turbScale = TURB[c.turb] ?? 1;
+    if (what === 'fov') rig.setHFov(c.fov);
+  };
+
+  // ------------------------------------------------------------ satellite ed edifici (dal browser)
+  const world = { sat: '', bld: '' };
+  const worldNote = () => menu && menu.setWorldNote([world.sat, world.bld].filter(Boolean).join('<br>'));
+  const applyTerrain = () => {
+    const want = menu.cfg.terrain === 'sat';
+    if (!want) { sat.mix.value = 0; $('satcredit').classList.add('hidden'); world.sat = 'Terreno disegnato dai dati di copertura del suolo.'; worldNote(); return; }
+    if (sat.status === 'ready') { sat.mix.value = 1; $('satcredit').classList.remove('hidden'); world.sat = 'Immagini satellitari attive.'; worldNote(); return; }
+    if (sat.status === 'loading') return;
+    world.sat = 'Scarico le immagini satellitari…'; worldNote();
+    sat.load(terrain, qName, (n, tot) => { world.sat = `Scarico le immagini satellitari… ${Math.round((n / tot) * 100)}%`; worldNote(); })
+      .then((ok) => {
+        if (ok && menu.cfg.terrain === 'sat') {
+          sat.mix.value = 1;
+          $('satcredit').classList.remove('hidden');
+          world.sat = 'Immagini satellitari attive' + (sat.failed ? ` (${sat.failed} riquadri mancanti)` : '') + '.';
+          renderer.shadowMap.needsUpdate = true;
+        } else if (!ok) {
+          sat.status = 'idle';
+          world.sat = 'Immagini satellitari non raggiungibili ora: uso il terreno disegnato.';
+        }
+        worldNote();
+      });
+  };
+  const loadCity = () => {
+    world.bld = 'Scarico gli edifici di OpenStreetMap…'; worldNote();
+    loadBuildings(sites.origin).then(({ list, from }) => {
+      if (!list.length) { world.bld = 'Edifici non disponibili ora: paesi come rugosità media.'; worldNote(); return; }
+      obstacles.setBuildings(list);
+      const g = buildBuildingMeshes(list, terrain, sat);
+      scene.add(g);
+      renderer.shadowMap.needsUpdate = true;
+      world.bld = `${list.length.toLocaleString('it-IT')} edifici 3D con le loro scie` + (from === 'cache' ? ' (copia locale).' : '.');
+      worldNote();
+    }).catch(() => { world.bld = 'Edifici non disponibili ora.'; worldNote(); });
   };
 
   const setQuality = (q) => {
@@ -210,8 +260,35 @@ async function main() {
     location.reload();
   };
 
+  const setSpeed = (k, quiet) => {
+    st.speed = k;
+    hud.setSpeed(k);
+    if (!quiet) hud.toast(k === 1 ? 'velocità normale' : `tempo ×${k}`, 'info', 900);
+  };
+  const stepSpeed = (d) => {
+    if (st.mode !== 'flight') return;
+    const i = Math.max(0, Math.min(SPEEDS.length - 1, SPEEDS.indexOf(st.speed) + d));
+    if (d > 0 && flight.agl < 60) { hud.toast('Sotto 60 m dal suolo il tempo resta normale', 'warn', 1400); return; }
+    setSpeed(SPEEDS[i]);
+  };
+  const rewind = () => {
+    if (st.mode !== 'flight' && st.mode !== 'landed') return;
+    const t0 = flight.t;
+    if (!flight.rewind(10)) return;
+    st.minutes -= (t0 - flight.t) / 60;
+    if (st.mode === 'landed') {
+      st.mode = 'flight'; hideDebrief(); input.enabled = true; vario.setPaused(false);
+    }
+    if (st.paused) setPause(false);
+    setSpeed(1, true);
+    cockpit.reset();
+    rig.snap();
+    hud.toast('⟲ indietro di ' + Math.round(t0 - flight.t) + ' s', 'info', 1200);
+  };
+
   const startFlight = (cfg) => {
     vario.start();
+    setSpeed(1, true);
     st.date = cfg.date; st.minutes = cfg.minutes;
     prewarm();
     const wing = WINGS[cfg.wing];
@@ -225,6 +302,7 @@ async function main() {
     map.toggleFull(false);
     hud.show(true);
     cockpit.show(true);
+    $('help').classList.add('hidden');
     map.toggleMini(true);
     $('touch').classList.toggle('hidden', !isTouch);
     st.mode = 'flight'; st.paused = false; st.t = 0;
@@ -286,9 +364,30 @@ async function main() {
   };
   input.on('timeFwd', () => shiftTime(15));
   input.on('timeBack', () => shiftTime(-15));
-  input.bindTouch($('t-left'), 'l');
-  input.bindTouch($('t-right'), 'r');
-  input.bindTouch($('t-bar'), 'bar');
+  input.bindBar($('c-left'), 'bL', 'down');
+  input.bindBar($('c-right'), 'bR', 'down');
+  input.bindBar($('c-acc'), 'bar', 'up');
+  input.on('rewind', rewind);
+  input.on('faster', () => stepSpeed(1));
+  input.on('slower', () => stepSpeed(-1));
+  input.on('speed1', () => { if (st.mode === 'flight') setSpeed(1); });
+  input.on('lookReset', () => rig.resetLook());
+  input.on('fov', () => {
+    const i = (FOVS.indexOf(menu.cfg.fov) + 1) % FOVS.length;
+    menu.cfg.fov = FOVS[i < 0 ? 1 : i]; rig.setHFov(menu.cfg.fov); menu.save();
+    $('m-fov').value = menu.cfg.fov; $('m-fovlbl').textContent = menu.cfg.fov + '°';
+    hud.toast('campo visivo ' + menu.cfg.fov + '°', 'info', 1000);
+  });
+  input.on('help', () => $('help').classList.toggle('hidden'));
+  $('help-close').onclick = () => $('help').classList.add('hidden');
+  input.on('wakes', () => {
+    const on = wakes.toggle();
+    hud.toast(on ? 'zone turbolente a 8 m dal suolo: gialle moderate, rosse forti' : 'zone turbolente nascoste', 'info', 2200);
+  });
+  $('h-rew').onclick = rewind; $('t-rew').onclick = rewind; $('d-rew').onclick = rewind;
+  $('h-slow').onclick = () => stepSpeed(-1);
+  $('h-fast').onclick = () => stepSpeed(1);
+  $('h-speed').onclick = () => { if (st.mode === 'flight') setSpeed(1); };
   $('t-pause').onclick = () => setPause(!st.paused);
   $('t-cam').onclick = () => hud.toast(MODE_LABEL[rig.cycle()], 'info', 1200);
   $('t-map').onclick = () => map.toggleFull();
@@ -304,7 +403,12 @@ async function main() {
   st.date = menu.cfg.date; st.minutes = menu.cfg.minutes;
   day = loadDay(dayOfYear(st.date));
   atmo = new Atmosphere(terrain, day);
+  atmo.obstacles = obstacles;
+  atmo.turbScale = TURB[menu.cfg.turb] ?? 1;
   flight = new Flight(terrain, atmo, sites, lines);
+  flight.obstacles = obstacles;
+  const wakes = new WakeOverlay(atmo, shared);
+  rig.setHFov(menu.cfg.fov);
 
   flight.on('stall', () => hud.toast('STALLO! Alza le mani', 'bad', 2500));
   flight.on('stallExit', () => hud.toast('Uscita dallo stallo: attento all\'abbattuta', 'warn', 2200));
@@ -339,31 +443,36 @@ async function main() {
   window.addEventListener('resize', () => {
     renderer.setSize(window.innerWidth, window.innerHeight);
     camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
+    rig.setHFov(rig.hfov);
   });
+  applyTerrain();
+  loadCity();
 
   // ------------------------------------------------------------ ciclo principale
   renderer.shadowMap.needsUpdate = true;
   let last = performance.now(), hudTimer = 0, mapTimer = 0, fpsAcc = 0, fpsN = 0;
   const wTmp = { u: 0, v: 0 };
   const frame = (now) => {
-    const dt = Math.min(0.1, (now - last) / 1000);
+    const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
     last = now;
     fpsAcc += dt; fpsN++;
     if (fpsAcc > 1) { st.fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
     const inp = input.update(dt);
     const running = !(st.mode === 'flight' && st.paused) && !dayPanel.isOpen();
     if (running) st.t += dt;
+    // tempo accelerato solo in volo, e mai vicino al suolo
+    if (st.speed > 1 && (st.mode !== 'flight' || flight.agl < 60)) { setSpeed(1, st.mode !== 'flight'); if (st.mode === 'flight') hud.toast('Vicino al suolo: velocità normale', 'warn', 1500); }
+    const sdt = dt * (st.mode === 'flight' ? st.speed : 1);
 
     if (running) {
-      atmo.update(dt);
+      atmo.update(sdt);
       st.shadowTimer -= dt;
       if (st.shadowTimer <= 0) { st.shadowTimer = 1.0; renderer.shadowMap.needsUpdate = true; }
     }
     if (st.mode === 'flight' && running) {
-      flight.step(dt, inp);
-      st.minutes += dt / 60;
-      st.sunTimer += dt;
+      flight.step(sdt, inp);
+      st.minutes += sdt / 60;
+      st.sunTimer += sdt;
       if (st.sunTimer > 10) { st.sunTimer = 0; applyTime(); }
       st.warnTimer -= dt;
       if (st.warnTimer < 0 && flight.state === 'flying') {
@@ -372,6 +481,10 @@ async function main() {
         if (d < 70) { hud.toast('Attenzione: cavi elettrici vicini!', 'bad', 1400); st.warnTimer = 2.5; }
         else if (flight.inCloud > 0.3) { hud.toast('Sei dentro la nube: esci subito', 'bad', 1500); st.warnTimer = 2.5; }
         else if (flight.air.suck > 0.5 && atmo.diag.cu && flight.z > atmo.diag.lcl - 250) { hud.toast('Risucchio sotto la base: allontanati dalla nube', 'warn', 1500); st.warnTimer = 4; }
+        else if (flight.air.turb > 1.1 && flight.agl < 70 && flight.air.wakeKind) {
+          hud.toast(flight.air.wakeKind === 2 ? 'Scia turbolenta sottovento agli edifici: vela in pressione, niente virate strette' : 'Aria turbolenta sottovento agli alberi: tieni la vela', 'warn', 1800);
+          st.warnTimer = 5;
+        } else if ((flight.air.rotor || 0) > 0.9) { hud.toast('Rotore di sottovento: allontanati dalla cresta', 'warn', 1800); st.warnTimer = 6; }
       }
     }
 
@@ -390,8 +503,25 @@ async function main() {
       glider.update(flight);
       gshadow.update(flight, terrain, sky.sunDir);
       if (st.mode === 'landed') rig.orbitLanded(flight, st.t, dt, glider);
-      else rig.follow(flight, glider, dt);
+      else { rig.applyLook(input.look, dt); rig.follow(flight, glider, dt); }
     }
+    // barre dei comandi e mirini prua/rotta
+    if (st.mode === 'flight') {
+      hud.controls(flight.input || inp);
+      const P = new THREE.Vector3(flight.x, flight.z + 3, -flight.y);
+      const proj = (v) => {
+        const c = v.clone().applyMatrix4(camera.matrixWorldInverse);
+        if (c.z > -1) return null;
+        v.project(camera);
+        if (Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) return null;
+        return [(v.x * 0.5 + 0.5) * window.innerWidth, (-v.y * 0.5 + 0.5) * window.innerHeight];
+      };
+      camera.updateMatrixWorld();
+      const hp = P.clone().add(new THREE.Vector3(Math.sin(flight.psi) * 400, 0, -Math.cos(flight.psi) * 400));
+      const tp = P.clone().add(new THREE.Vector3(flight.vx * 25, flight.vz * 25, -flight.vy * 25));
+      hud.reticles(proj(hp), proj(tp));
+    } else hud.reticles(null, null);
+    wakes.update(st.mode === 'menu' ? menu.takeoff.x : flight.x, st.mode === 'menu' ? menu.takeoff.y : flight.y);
 
     sky.update(dt, camera);
     sea.uniforms.uTime.value += dt;
@@ -409,7 +539,7 @@ async function main() {
         hudTimer = 0.1;
         hud.update(flight, flight.navInfo(), st.minutes, sunInfo(), `${MODE_LABEL[rig.mode]} · ${Math.round(st.fps)} fps`);
         atmo.windAt(flight.x, flight.y, flight.z, wTmp);
-        cockpit.update(flight, wTmp, atmo.surfaceWind(lz.x, lz.y), atmo.diag, flight.navInfo(), st.t);
+        cockpit.update(flight, wTmp, atmo.surfaceWind(lz.x, lz.y), atmo.diag, flight.navInfo(), flight.t);
         vario.setRate(flight.state === 'flying' ? flight.vario : 0);
       }
       if (mapTimer <= 0) {
@@ -432,7 +562,7 @@ async function main() {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
   window.__sim = {
-    renderer, scene, camera, terrain, sky, rig, st, menu, startFlight, applyTime, input, prewarm,
+    renderer, scene, camera, terrain, sky, rig, st, menu, startFlight, applyTime, input, prewarm, sat, obstacles, wakes, rewind, setSpeed,
     get flight() { return flight; }, get atmo() { return atmo; }, get day() { return day; }, get dayPanel() { return dayPanel; },
   };
 }

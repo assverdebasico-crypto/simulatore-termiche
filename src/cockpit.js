@@ -59,6 +59,17 @@ export class Cockpit {
     const hd = (f.psi * 180 / Math.PI + 360) % 360;
     $('ck-lzarrow').style.transform = `rotate(${nav.bearing - hd}deg)`;
     this.drawRose(hd, wind, wk, ground, gk);
+    // turbolenza (deviazione standard delle raffiche, media sugli ultimi secondi)
+    const tu = f.air.turb || 0;
+    this.turbAvg = (this.turbAvg || 0) + (tu - (this.turbAvg || 0)) * 0.12;
+    const T = this.turbAvg;
+    const lvl = T < 0.35 ? 0 : T < 0.8 ? 1 : T < 1.5 ? 2 : 3;
+    const tb = $('ck-turb');
+    tb.textContent = ['calma', 'leggera', 'turbolenta', 'molto turbol.'][lvl];
+    tb.className = lvl ? 't' + lvl : '';
+    const src = f.air.wakeKind === 2 ? 'scia di edifici' : f.air.wakeKind === 1 ? 'scia di alberi' : f.air.wakeKind === 3 ? 'scia del paese'
+      : (f.air.rotor || 0) > 0.5 ? 'rotore sottovento' : lvl ? 'raffiche' : 'aria liscia';
+    $('ck-turbw').textContent = src;
   }
 
   drawRose(hd, wind, wk, ground, gk) {

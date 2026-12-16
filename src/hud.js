@@ -9,12 +9,41 @@ export class Hud {
     this.alt = $('h-alt'); this.agl = $('h-agl');
     this.vario = $('h-vario'); this.vbar = $('h-vbar'); this.vbox = $('h-vbox');
     this.time = $('h-time'); this.sun = $('h-sun'); this.cam = $('h-cam');
-    this.bl = $('h-bl'); this.br = $('h-br'); this.bar = $('h-bar');
+    this.ctrls = $('ctrls');
+    this.lf = $('c-lf'); this.rf = $('c-rf'); this.af = $('c-af');
+    this.lp = $('c-lp'); this.rp = $('c-rp'); this.ap = $('c-ap');
+    this.speedEl = $('h-speed');
+    this.retH = $('ret-head'); this.retT = $('ret-track');
     this.toastEl = $('toast');
     this.toastTimer = 0;
   }
 
-  show(on) { this.el.classList.toggle('hidden', !on); }
+  show(on) { this.el.classList.toggle('hidden', !on); this.ctrls.classList.toggle('hidden', !on); }
+
+  // barre dei comandi: aggiornate ad ogni fotogramma
+  controls(inp) {
+    this.lf.style.height = inp.bL * 100 + '%';
+    this.rf.style.height = inp.bR * 100 + '%';
+    this.af.style.height = inp.bar * 100 + '%';
+    this.lp.textContent = Math.round(inp.bL * 100) + '%';
+    this.rp.textContent = Math.round(inp.bR * 100) + '%';
+    this.ap.textContent = Math.round(inp.bar * 100) + '%';
+  }
+
+  setSpeed(k) {
+    this.speedEl.textContent = '×' + k;
+    this.speedEl.classList.toggle('fast', k > 1);
+  }
+
+  // mirini: posizioni in pixel (o null se fuori vista)
+  reticles(h, t) {
+    const put = (el, p) => {
+      if (!p) { el.style.display = 'none'; return; }
+      el.style.display = 'block';
+      el.style.transform = `translate(${p[0].toFixed(1)}px, ${p[1].toFixed(1)}px)` + (el === this.retT ? ' rotate(45deg)' : '');
+    };
+    put(this.retH, h); put(this.retT, t);
+  }
 
   update(f, nav, clock, sunInfo, camLabel) {
     this.alt.textContent = fmt(f.z, 0);
@@ -30,9 +59,6 @@ export class Hud {
     this.time.textContent = hhmm(clock);
     this.sun.textContent = sunInfo;
     this.cam.textContent = camLabel;
-    this.bl.style.height = f.input.bL * 100 + '%';
-    this.br.style.height = f.input.bR * 100 + '%';
-    this.bar.style.width = f.input.bar * 100 + '%';
   }
 
   toast(msg, kind = 'info', ms = 2600) {

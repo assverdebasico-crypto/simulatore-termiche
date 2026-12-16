@@ -125,7 +125,7 @@ kbd { display: inline-block; min-width: 18px; padding: 0 4px; border: 1px solid 
   background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.18); color: rgba(255,255,255,0.55);
   font-size: 12px; font-weight: 700; text-align: center; touch-action: none; -webkit-tap-highlight-color: transparent; }
 .tbtn.active { background: rgba(124,196,255,0.28); border-color: rgba(124,196,255,0.8); color: #fff; }
-.tbtn.side { top: 96px; bottom: 76px; width: 15vw; max-width: 140px; border-radius: 18px; }
+.tbtn.side-old { top: 96px; bottom: 76px; width: 15vw; max-width: 140px; border-radius: 18px; }
 .tbtn.left { left: max(8px, env(safe-area-inset-left)); }
 .tbtn.right { right: max(8px, env(safe-area-inset-right)); }
 .tbtn.bar { left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: 34vw; height: 52px; border-radius: 26px; }
@@ -198,3 +198,47 @@ legend { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transfor
 }
 body.touch #cockpit { bottom: 70px; transform: translateX(-50%) scale(0.82); transform-origin: bottom center; }
 @media (max-width: 1250px) { #cockpit .ck:nth-child(5) { display: none; } }
+
+/* ---------------- tappa 2.5: comandi stile istruttore, mirini, satellite ---------------- */
+.hbtns { display: flex; gap: 4px; justify-content: flex-end; flex-wrap: wrap; }
+.hbtns .hbtn { margin-top: 6px; }
+.hbtn.speed { min-width: 42px; }
+.hbtn.speed.fast { border-color: var(--acc); color: var(--acc); }
+#ctrls { position: fixed; inset: 0; pointer-events: none; z-index: 9; }
+.cbar { position: absolute; pointer-events: auto; touch-action: none; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  cursor: ns-resize; -webkit-tap-highlight-color: transparent; }
+.cbar .track { position: relative; flex: 1; min-height: 40px; width: 100%; background: rgba(10,20,32,0.5); border: 1px solid rgba(255,255,255,0.28); border-radius: 10px; overflow: hidden; }
+.cbar .fill { position: absolute; left: 0; right: 0; top: 0; height: 0; background: linear-gradient(#7cc4ff, #3f8fd6); opacity: .85; }
+.cbar.acc .fill { top: auto; bottom: 0; background: linear-gradient(0deg, #ffd25a, #e7a21f); }
+.cbar .mk { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed rgba(255,255,255,0.45); }
+.cbar .mk em { position: absolute; right: 3px; top: 1px; font: 600 9.5px system-ui; font-style: normal; color: rgba(255,255,255,0.6); }
+.cbar .m1 { top: 25%; } .cbar .m2 { top: 65%; }
+.cbar .stallz { position: absolute; left: 0; right: 0; top: 88%; bottom: 0; background: repeating-linear-gradient(45deg, rgba(255,90,82,0.35) 0 4px, rgba(255,90,82,0.12) 4px 8px); }
+.cbar .cpct { font: 700 12px system-ui; color: var(--txt); text-shadow: 0 1px 2px #000; font-variant-numeric: tabular-nums; }
+.cbar .clbl { font: 600 10.5px system-ui; color: var(--dim); text-shadow: 0 1px 2px #000; white-space: nowrap; }
+.cbar.active .track { border-color: rgba(124,196,255,0.9); }
+.cbar.brake { top: 104px; bottom: 250px; width: 34px; }
+.cbar.left { left: max(10px, env(safe-area-inset-left)); }
+.cbar.right { right: max(10px, env(safe-area-inset-right)); }
+.cbar.acc { left: calc(max(10px, env(safe-area-inset-left)) + 42px); bottom: 250px; height: 140px; width: 26px; cursor: ns-resize; }
+body.touch .cbar.brake { top: 70px; bottom: 64px; width: 13vw; max-width: 120px; }
+body.touch .cbar.brake.left { top: calc(70px + 30vh); }
+body.touch .cbar.acc { left: max(8px, env(safe-area-inset-left)); top: 70px; bottom: auto; height: calc(30vh - 12px); width: 13vw; max-width: 120px; }
+body.touch .hud-tl, body.touch .hud-bl { left: calc(13vw + 22px); }
+body.touch .hud-tr, body.touch .hud-lz { right: calc(13vw + 22px); }
+body.touch .hud-tr { padding: 6px 10px; }
+body.touch #h-rew, body.touch #h-slow, body.touch #h-fast, body.touch #h-speed { display: none; }
+body.touch #minimap { right: calc(13vw + 22px); width: 120px; height: 120px; bottom: 8px; }
+body.touch #cockpit { bottom: 6px; transform: translateX(-50%) scale(0.7); }
+body.touch #cockpit .ck:nth-child(4), body.touch #cockpit .ck:nth-child(5) { display: none; }
+body.touch .hud-bl { display: none; }
+.ret { position: absolute; left: 0; top: 0; width: 26px; height: 26px; margin: -13px 0 0 -13px; display: none; pointer-events: none; }
+.ret.head { border: 2px solid rgba(255,255,255,0.9); border-radius: 50%; box-shadow: 0 0 3px rgba(0,0,0,0.6); }
+.ret.head::before, .ret.head::after { content: ''; position: absolute; background: rgba(255,255,255,0.9); }
+.ret.head::before { left: 50%; top: -7px; width: 2px; height: 7px; margin-left: -1px; }
+.ret.head::after { top: 50%; left: -7px; width: 7px; height: 2px; margin-top: -1px; }
+.ret.track { width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2.5px solid #ffb02e; transform: rotate(45deg); box-shadow: 0 0 3px rgba(0,0,0,0.6); }
+#satcredit { position: fixed; right: 6px; bottom: 2px; font-size: 9.5px; color: rgba(255,255,255,0.6); text-shadow: 0 1px 1px #000; pointer-events: none; z-index: 8; }
+.row.opt { margin: 4px 0; } .row.opt .k { width: 72px; font-size: 12px; color: var(--dim); flex: none; } .row.opt .chips { margin: 0; flex: 1; }
+.keys.big { font-size: 13px; gap: 8px; } .keys.big b { color: var(--txt); }
+#ck-turb.t1 { color: #ffe08a; } #ck-turb.t2 { color: #ffb36b; } #ck-turb.t3 { color: #ff7a70; }

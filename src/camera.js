@@ -18,26 +18,52 @@ export class CameraRig {
     this.inited = false;
     this.dragging = false;
     this.idle = 0;
+    this.hfov = 100;
+    this.dragId = null;
     dom.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'touch') return;
-      this.dragging = true; this.lx = e.clientX; this.ly = e.clientY; dom.setPointerCapture(e.pointerId);
+      if (this.dragging) return;
+      this.dragging = true; this.dragId = e.pointerId; this.lx = e.clientX; this.ly = e.clientY; dom.setPointerCapture(e.pointerId);
     });
     dom.addEventListener('pointermove', (e) => {
-      if (!this.dragging) return;
+      if (!this.dragging || e.pointerId !== this.dragId) return;
       const dx = e.clientX - this.lx, dy = e.clientY - this.ly;
       this.lx = e.clientX; this.ly = e.clientY;
       this.yawOff -= dx * 0.005;
       this.pitchOff = clamp(this.pitchOff + dy * 0.004, -0.6, 1.2);
       this.idle = 0;
     });
-    const end = () => { this.dragging = false; };
+    let lastTap = 0;
+    const end = (e) => {
+      if (e.pointerId !== this.dragId) return;
+      this.dragging = false; this.dragId = null;
+      // doppio tocco: sguardo avanti
+      if (e.pointerType === 'touch') { const n = performance.now(); if (n - lastTap < 300) this.resetLook(); lastTap = n; }
+    };
     dom.addEventListener('pointerup', end);
     dom.addEventListener('pointercancel', end);
     dom.addEventListener('wheel', (e) => {
       e.preventDefault();
       this.dist = clamp(this.dist * (e.deltaY > 0 ? 1.12 : 1 / 1.12), 8, 400);
     }, { passive: false });
-    dom.addEventListener('dblclick', () => { this.yawOff = 0; this.pitchOff = 0; this.dist = 24; });
+    dom.addEventListener('dblclick', () => this.resetLook());
+  }
+
+  resetLook() { this.yawOff = 0; this.pitchOff = this.mode === 'libera' ? 0.25 : 0; if (this.mode !== 'libera') this.dist = 24; }
+
+  // campo visivo orizzontale in gradi (il verticale dipende dalle proporzioni dello schermo)
+  setHFov(deg) {
+    this.hfov = deg;
+    const cam = this.camera;
+    const a = cam.aspect || 1.6;
+    cam.fov = clamp((2 * Math.atan(Math.tan((deg * Math.PI) / 360) / a) * 180) / Math.PI, 30, 120);
+    cam.updateProjectionMatrix();
+  }
+
+  applyLook(look, dt) {
+    if (!look.yaw && !look.pitch) return;
+    this.yawOff = wrapPi(this.yawOff + look.yaw * dt);
+    this.pitchOff = clamp(this.pitchOff + look.pitch * dt, -0.6, 1.2);
+    this.idle = 0;
   }
 
   cycle() {
