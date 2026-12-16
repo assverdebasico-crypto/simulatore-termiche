@@ -51,6 +51,8 @@ export class Menu {
       terrain: 'sat',
       turb: 'real',
       fov: 100,
+      incidents: 'real',
+      coach: 'voce',
     };
     try {
       const saved = JSON.parse(localStorage.getItem('termiche.cfg') || 'null');
@@ -64,6 +66,10 @@ export class Menu {
       (v) => { this.cfg.terrain = v; this.save(); onChange('terrain'); });
     chips($('m-turb'), [{ value: 'off', html: 'spenta' }, { value: 'real', html: 'realistica' }, { value: 'forte', html: 'forte' }], this.cfg.turb,
       (v) => { this.cfg.turb = v; this.save(); onChange('turb'); });
+    chips($('m-inc'), [{ value: 'off', html: 'no' }, { value: 'real', html: 'realistici' }, { value: 'severi', html: 'severi' }], this.cfg.incidents,
+      (v) => { this.cfg.incidents = v; this.save(); onChange('incidents'); });
+    chips($('m-coach'), [{ value: 'voce', html: 'a voce' }, { value: 'testo', html: 'solo testo' }, { value: 'off', html: 'spento' }], this.cfg.coach,
+      (v) => { this.cfg.coach = v; this.save(); onChange('coach'); });
     const fov = $('m-fov');
     fov.value = this.cfg.fov;
     $('m-fovlbl').textContent = this.cfg.fov + '°';
@@ -73,8 +79,8 @@ export class Menu {
   }
 
   save() {
-    const { takeoff, launch, wing, minutes, date, terrain, turb, fov } = this.cfg;
-    localStorage.setItem('termiche.cfg', JSON.stringify({ takeoff, launch, wing, minutes, date, terrain, turb, fov }));
+    const { takeoff, launch, wing, minutes, date, terrain, turb, fov, incidents, coach } = this.cfg;
+    localStorage.setItem('termiche.cfg', JSON.stringify({ takeoff, launch, wing, minutes, date, terrain, turb, fov, incidents, coach }));
   }
 
   setWorldNote(html) { $('m-world').innerHTML = html; }
@@ -152,6 +158,31 @@ export function showDebrief(f, terrain, cfg, onAgain, onMenu) {
     ['Vela', WINGS[cfg.wing].label],
   ];
   $('d-stats').innerHTML = stats.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
+  // eventi in volo: cosa e' successo e come e' andata la reazione
+  const ev = (r.events || []).filter((e) => e.type !== 'emergenza' || true);
+  const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`;
+  const sideTxt = (s) => (s < 0 ? ' a sinistra' : s > 0 ? ' a destra' : '');
+  const lines = ev.map((e) => {
+    const lost = e.dz !== undefined ? `, ${Math.max(0, -e.dz).toFixed(0)} m persi` : '';
+    const turn = e.dpsi !== undefined ? Math.abs(e.dpsi) * 180 / Math.PI : 0;
+    let txt = '', cls = '';
+    if (e.type === 'chiusura') {
+      txt = `Chiusura${sideTxt(e.side)} del ${Math.round(e.k * 100)}%` + (e.dur ? `, riaperta in ${e.dur.toFixed(1)} s` : '') + lost
+        + (e.dpsi !== undefined ? `, rotta cambiata di ${turn.toFixed(0)}°` : '');
+      cls = turn < 45 ? 'ok' : 'ko';
+      txt += turn < 45 ? ' — direzione tenuta bene' : ' — contrasta prima e di più col freno del lato aperto';
+    } else if (e.type === 'frontale') { txt = 'Frontale' + (e.dur ? `, riaperta in ${e.dur.toFixed(1)} s` : '') + lost; cls = 'ko'; }
+    else if (e.type === 'stallo') { txt = 'Stallo' + (e.dur ? `, durato ${e.dur.toFixed(1)} s` : '') + lost + ' — troppo freno o termica presa coi freni giù'; cls = 'ko'; }
+    else if (e.type === 'vite') { txt = `Vite negativa${sideTxt(e.side)}` + (e.dur ? `, durata ${e.dur.toFixed(1)} s` : '') + lost + ' — un freno solo troppo giù o troppo in fretta'; cls = 'ko'; }
+    else if (e.type === 'paracadutale') { txt = 'Stallo paracadutale — uscita lasciando del tutto i freni'; cls = 'ko'; }
+    else if (e.type === 'emergenza') { txt = 'Emergenza lanciata'; cls = 'ko'; }
+    else return '';
+    return `<div class="${cls}"><b>${mmss(e.t)}</b>${txt}</div>`;
+  }).filter(Boolean);
+  $('d-events').innerHTML = lines.length ? lines.join('') : '<div class="ok">Nessun inconveniente: vela sempre in controllo.</div>';
+  const extra = [];
+  if (f.stats.maxG > 1.8) extra.push(['G massimi', f.stats.maxG.toFixed(1) + ' g']);
+  if (extra.length) $('d-stats').innerHTML += extra.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
   el.classList.remove('hidden');
   drawProfile($('d-profile'), f, terrain);
   $('d-again').onclick = onAgain;

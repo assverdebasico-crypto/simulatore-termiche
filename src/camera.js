@@ -105,12 +105,12 @@ export class CameraRig {
       return;
     }
     const lines = f.wing ? f.wing.lines : 7;
-    const T = P.clone().add(new THREE.Vector3(0, lines * 0.42, 0));
+    const T = P.clone().add(new THREE.Vector3(0, lines * 0.42 + (f.reserve === 2 ? 5 : 0), 0));
     let yaw, pitch;
     if (this.mode === 'libera') { yaw = this.heading + this.yawOff; pitch = 0.2 + this.pitchOff; }
     else { yaw = this.heading + this.yawOff; pitch = 0.13 + this.pitchOff; }
     const fwd = new THREE.Vector3(Math.sin(yaw), 0, -Math.cos(yaw));
-    const d = this.dist;
+    const d = this.dist * (f.reserve === 2 ? 1.5 : 1);
     const desired = T.clone().addScaledVector(fwd, -d * Math.cos(pitch)).add(new THREE.Vector3(0, d * Math.sin(pitch), 0));
     this.keepAboveGround(desired);
     if (!this.inited) { this.pos.copy(desired); this.inited = true; }

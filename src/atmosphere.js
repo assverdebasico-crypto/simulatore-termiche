@@ -175,7 +175,7 @@ export class Atmosphere {
     T.sR = ts * 0.32 * (dyn.U || U) * dyn.lee * this.stabRotor * (0.35 + 0.65 * dyn.sep);
     // 3) turbolenza meccanica vicino al suolo e piccole bolle nello strato convettivo
     const inBL = z < d.zi ? smoothstep(25, 160, out.agl) : 0;
-    T.sM = ts * (0.08 * U * Math.exp(-out.agl / 70) + 0.09 * (d.wstar || 0) * inBL);
+    T.sM = ts * (0.08 * U * Math.exp(-out.agl / 70) + 0.2 * (d.wstar || 0) * inBL);
     const ax = this.adv[0], ay = this.adv[1];
     if (T.sO > 0.01) {
       const L = T.LO;

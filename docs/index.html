@@ -14,7 +14,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Termiche">
-<link rel="stylesheet" href="css/app.css?v=9c81d3c7">
+<link rel="stylesheet" href="css/app.css?v=8b1d8c09">
 </head>
 <body>
 <canvas id="view"></canvas>
@@ -42,6 +42,7 @@
   <div class="hud-bl">
     <div class="cam" id="h-cam"></div>
   </div>
+  <div id="h-wing" class="wingchip"></div>
   <div id="ret-head" class="ret head"></div>
   <div id="ret-track" class="ret track"></div>
 </div>
@@ -78,6 +79,8 @@
 <div id="touch" class="hidden">
   <div class="tsmall">
     <button id="t-rew" aria-label="Riavvolgi">⟲</button>
+    <button id="t-ears" aria-label="Orecchie">⋂</button>
+    <button id="t-res" aria-label="Emergenza" class="emg">EMG</button>
     <button id="t-pause" aria-label="Pausa">II</button>
     <button id="t-cam" aria-label="Vista">◎</button>
     <button id="t-map" aria-label="Mappa">▦</button>
@@ -85,12 +88,15 @@
 </div>
 
 <div id="toast" class="toast"></div>
+<div id="coach" class="coach"></div>
 <div id="satcredit" class="hidden">Immagini © Esri, Maxar, Earthstar Geographics</div>
 <div id="help" class="panel center hidden">
   <h2>Comandi</h2>
   <div class="keys big">
     <span><b>Freni</b>: <kbd>←</kbd> <kbd>→</kbd> (o <kbd>A</kbd> <kbd>D</kbd>), tenuti più a lungo tirano di più. <kbd>↓</kbd>/<kbd>S</kbd> tutti e due. Con mouse o dito trascina in basso le barre ai lati: rilasciando torni a mani alte.</span>
     <span><b>Acceleratore</b>: <kbd>↑</kbd>, <kbd>W</kbd> o <kbd>Spazio</kbd>, oppure spingi in alto la barra «acc.» vicino al freno sinistro.</span>
+    <span><b>Peso</b>: <kbd>Shift</kbd> + <kbd>←</kbd>/<kbd>→</kbd> (o levetta sinistra del gamepad) sposta il peso nell'imbrago: serve per virare senza freni, con le orecchie e per tenere la direzione in una chiusura.</span>
+    <span><b>Inconvenienti</b>: <kbd>O</kbd> orecchie dentro/fuori (scendi di più) · <kbd>J</kbd> due volte lancia l'emergenza. Pompare = tirare e rilasciare più volte il freno del lato chiuso.</span>
     <span><b>Gamepad</b>: grilletti LT/RT freni, A o RB acceleratore, levetta destra sguardo, B riavvolgi, Y vista, croce su/giù velocità.</span>
     <span><b>Sguardo</b>: <kbd>Q</kbd> <kbd>E</kbd> o trascina la scena; doppio clic o <kbd>X</kbd> torna avanti. <kbd>F</kbd> cambia il campo visivo.</span>
     <span><b>Mirini</b>: bianco = dove punta la vela (prua), ambra = dove stai andando davvero (rotta, con la discesa): se l'ambra è sotto un ostacolo, ci arrivi addosso.</span>
@@ -129,6 +135,8 @@
     <label>Mondo e visuale</label>
     <div class="row opt"><span class="k">terreno</span><div class="chips small" id="m-terrain"></div></div>
     <div class="row opt"><span class="k">turbolenza</span><div class="chips small" id="m-turb"></div></div>
+    <div class="row opt"><span class="k">inconvenienti</span><div class="chips small" id="m-inc"></div></div>
+    <div class="row opt"><span class="k">istruttore</span><div class="chips small" id="m-coach"></div></div>
     <div class="row opt"><span class="k">grafica</span><div class="chips small" id="m-q"></div></div>
     <div class="row opt"><span class="k">visuale</span><input type="range" id="m-fov" min="70" max="150" step="5"><b id="m-fovlbl">100°</b></div>
     <div class="note" id="m-world"></div>
@@ -138,6 +146,7 @@
     <span><kbd>←</kbd><kbd>→</kbd> o <kbd>A</kbd><kbd>D</kbd> freni (tieni = virata più stretta) · oppure trascina le barre ai lati</span>
     <span><kbd>↓</kbd>/<kbd>S</kbd> entrambi · <kbd>↑</kbd>/<kbd>W</kbd>/<kbd>Spazio</kbd> acceleratore · gamepad: grilletti = freni</span>
     <span><kbd>Q</kbd><kbd>E</kbd> o trascina la scena: guardati intorno · <kbd>X</kbd> sguardo avanti · <kbd>F</kbd> campo visivo</span>
+    <span><kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd> sposta il peso · <kbd>O</kbd> orecchie · <kbd>J</kbd> <kbd>J</kbd> emergenza</span>
     <span><kbd>B</kbd> riavvolgi 10 s · <kbd>+</kbd><kbd>−</kbd> velocità fino a ×32 · <kbd>1</kbd> ×1 · <kbd>U</kbd> scie sulla mappa</span>
     <span><kbd>C</kbd> vista · <kbd>M</kbd> mappa · <kbd>P</kbd> pausa · <kbd>R</kbd> rivola · <kbd>K</kbd> suono · <kbd>G</kbd> giornata · <kbd>T</kbd>/<kbd>Y</kbd> ora ±15' · <kbd>H</kbd> comandi</span>
   </div>
@@ -157,6 +166,7 @@
   <h2 id="d-verdict" class="verdict"></h2>
   <canvas id="d-profile"></canvas>
   <div class="grid" id="d-stats"></div>
+  <div class="d-events" id="d-events"></div>
   <div class="btns">
     <button id="d-again" class="go">Rivola</button>
     <button id="d-rew">⟲ 10 s prima</button>
@@ -191,6 +201,6 @@
   </div>
 </div>
 <noscript>Serve JavaScript e WebGL2.</noscript>
-<script type="module" src="js/app.9f218621.js"></script>
+<script type="module" src="js/app.27ad5e0d.js"></script>
 </body>
 </html>

@@ -25,8 +25,10 @@ import { compass, hhmm, DEG } from './util.js';
 import { Satellite } from './satellite.js';
 import { ObstacleField, WakeOverlay } from './turbulence.js';
 import { loadBuildings, buildBuildingMeshes } from './buildings.js';
+import { Instructor } from './instructor.js';
 
-const VERSION = 'tappa 2½ · v2.5';
+const VERSION = 'tappa 3 · v3.0';
+const INC = { off: 0, real: 1, severi: 1.5 };
 const SPEEDS = [1, 2, 4, 8, 16, 32];
 const TURB = { off: 0, real: 1, forte: 1.6 };
 const FOVS = [80, 100, 125, 150];
@@ -215,6 +217,8 @@ async function main() {
     if (what === 'takeoff') rig.snap();
     if (what === 'terrain') applyTerrain();
     if (what === 'turb') atmo.turbScale = TURB[c.turb] ?? 1;
+    if (what === 'incidents') flight.incidents = INC[c.incidents] ?? 1;
+    if (what === 'coach') coach.setMode(c.coach);
     if (what === 'fov') rig.setHFov(c.fov);
   };
 
@@ -282,6 +286,7 @@ async function main() {
     if (st.paused) setPause(false);
     setSpeed(1, true);
     cockpit.reset();
+    coach.reset();
     rig.snap();
     hud.toast('⟲ indietro di ' + Math.round(t0 - flight.t) + ' s', 'info', 1200);
   };
@@ -294,6 +299,12 @@ async function main() {
     const wing = WINGS[cfg.wing];
     ensureGlider(wing);
     flight.reset(wing, menu.takeoff, menu.heading);
+    flight.incidents = INC[menu.cfg.incidents] ?? 1;
+    flight.seed = (Date.now() % 2147483646) + 1;
+    coach.reset();
+    coach.setMode(menu.cfg.coach);
+    // zona di stallo delle barre: dipende dalla corsa dei freni della vela
+    document.querySelectorAll('.cbar .stallz').forEach((el) => { el.style.top = Math.round(wing.dyn.bStall * 100) + '%'; });
     cockpit.reset();
     rig.mode = 'dietro'; rig.yawOff = 0; rig.pitchOff = 0; rig.snap();
     menu.show(false);
@@ -318,6 +329,7 @@ async function main() {
 
   const toMenu = () => {
     st.mode = 'menu'; st.paused = false;
+    coach.reset();
     hideDebrief(); showPause(false); map.toggleFull(false);
     hud.show(false); cockpit.show(false); map.toggleMini(false);
     $('touch').classList.add('hidden');
@@ -410,10 +422,23 @@ async function main() {
   const wakes = new WakeOverlay(atmo, shared);
   rig.setHFov(menu.cfg.fov);
 
-  flight.on('stall', () => hud.toast('STALLO! Alza le mani', 'bad', 2500));
-  flight.on('stallExit', () => hud.toast('Uscita dallo stallo: attento all\'abbattuta', 'warn', 2200));
+  const coach = new Instructor($('coach'));
+  coach.attach(flight);
+  flight.on('collapse', () => vario.flap());
+  flight.on('frontal', () => vario.flap());
+  let jTime = 0;
+  input.on('ears', () => { if (st.mode === 'flight') flight.toggleEars(); });
+  input.on('reserve', () => {
+    if (st.mode !== 'flight' || flight.reserve) return;
+    const now = performance.now();
+    if (now - jTime < 2000) flight.throwReserve();
+    else { jTime = now; hud.toast('Premi di nuovo J per lanciare l\'emergenza', 'warn', 1200); }
+  });
+  $('t-ears').onclick = () => { if (st.mode === 'flight') flight.toggleEars(); };
+  $('t-res').onclick = () => input.fire('reserve');
   flight.on('landed', (r) => {
     st.mode = 'landed';
+    coach.hide();
     vario.setPaused(true);
     input.enabled = false;
     hud.toast(r.verdict, r.grade === 'top' ? 'good' : r.grade === 'ok' ? 'info' : r.grade === 'warn' ? 'warn' : 'bad', 3500);
@@ -450,6 +475,7 @@ async function main() {
 
   // ------------------------------------------------------------ ciclo principale
   renderer.shadowMap.needsUpdate = true;
+  let coachTimer = 0;
   let last = performance.now(), hudTimer = 0, mapTimer = 0, fpsAcc = 0, fpsN = 0;
   const wTmp = { u: 0, v: 0 };
   const frame = (now) => {
@@ -541,6 +567,21 @@ async function main() {
         atmo.windAt(flight.x, flight.y, flight.z, wTmp);
         cockpit.update(flight, wTmp, atmo.surfaceWind(lz.x, lz.y), atmo.diag, flight.navInfo(), flight.t);
         vario.setRate(flight.state === 'flying' ? flight.vario : 0);
+        vario.setFlight(flight.state === 'flying' ? flight.V : 0, flight.wing.vtrim, flight.mode);
+        coachTimer -= 0.1;
+        if (coachTimer <= 0) { coachTimer = 0.25; coach.update(flight, flight.air); }
+        // stato della vela sotto al vario
+        const chip = $('h-wing');
+        const md = flight.mode;
+        const lab = {
+          prestallo: ['vela lenta', 'warn'], orecchie: ['orecchie', 'info'], spirale: [`spirale ${flight.n.toFixed(1)} g`, 'bad'],
+          chiusura: [`chiusura ${flight.kL > flight.kR ? 'sx' : 'dx'} ${Math.round(Math.max(flight.kL, flight.kR) * 100)}%`, 'bad'],
+          cravatta: [`cravatta ${flight.cravL ? 'sx' : 'dx'}`, 'bad'], frontale: ['frontale', 'bad'], stallo: ['stallo', 'bad'],
+          paracadutale: ['stallo paracadutale', 'bad'], vite: [`vite ${flight.spin < 0 ? 'sx' : 'dx'}`, 'bad'], emergenza: [flight.reserve === 2 ? 'emergenza aperta' : 'emergenza…', 'bad'],
+        }[md];
+        if (lab) { chip.textContent = lab[0]; chip.className = 'wingchip on ' + lab[1]; }
+        else if (flight.n > 1.6) { chip.textContent = flight.n.toFixed(1) + ' g'; chip.className = 'wingchip on warn'; }
+        else chip.className = 'wingchip';
       }
       if (mapTimer <= 0) {
         mapTimer = 0.25;

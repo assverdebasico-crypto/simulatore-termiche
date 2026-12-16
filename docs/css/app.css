@@ -242,3 +242,24 @@ body.touch .hud-bl { display: none; }
 .row.opt { margin: 4px 0; } .row.opt .k { width: 72px; font-size: 12px; color: var(--dim); flex: none; } .row.opt .chips { margin: 0; flex: 1; }
 .keys.big { font-size: 13px; gap: 8px; } .keys.big b { color: var(--txt); }
 #ck-turb.t1 { color: #ffe08a; } #ck-turb.t2 { color: #ffb36b; } #ck-turb.t3 { color: #ff7a70; }
+/* ---------------- tappa 3: istruttore, stato della vela ---------------- */
+.coach { position: fixed; left: 50%; top: 150px; transform: translate(-50%, -6px); max-width: min(720px, 80vw); padding: 10px 16px;
+  background: rgba(12,20,30,0.78); border: 1px solid var(--line); border-radius: 12px; font: 600 17px system-ui; color: #fff;
+  text-align: center; opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; z-index: 12; text-shadow: 0 1px 2px #000; }
+.coach::before { content: 'istruttore'; display: block; font: 600 10px system-ui; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); margin-bottom: 2px; }
+.coach.show { opacity: 1; transform: translate(-50%, 0); }
+.coach.bad { border-color: rgba(255,90,82,0.9); background: rgba(60,14,14,0.82); }
+.coach.warn { border-color: rgba(255,200,90,0.85); }
+.coach.ok { border-color: rgba(75,224,122,0.8); }
+.wingchip { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); padding: 3px 10px; border-radius: 999px; font: 700 12px system-ui;
+  letter-spacing: .04em; text-transform: uppercase; background: rgba(10,20,32,0.6); border: 1px solid var(--line); color: var(--txt); display: none; white-space: nowrap; }
+.wingchip.on { display: block; }
+.wingchip.bad { background: rgba(170,30,25,0.8); border-color: #ff7a70; }
+.wingchip.warn { background: rgba(130,90,10,0.75); border-color: #ffd25a; }
+.wingchip.info { background: rgba(20,70,120,0.7); border-color: #7cc4ff; }
+.tsmall .emg { color: #ff9a90; font-size: 11px; }
+.d-events { margin: 8px 0 4px; font-size: 13px; color: var(--txt); max-height: 150px; overflow: auto; }
+.d-events div { padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.d-events b { color: #ffd25a; font-variant-numeric: tabular-nums; margin-right: 6px; }
+.d-events .ok { color: #9ff0bb; } .d-events .ko { color: #ffb3ab; }
+body.touch .coach { top: 120px; font-size: 14px; }

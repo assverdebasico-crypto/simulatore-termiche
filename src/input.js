@@ -13,18 +13,19 @@ const ACTIONS = {
   KeyK: 'sound', KeyL: 'labels', KeyG: 'day', KeyT: 'timeFwd', KeyY: 'timeBack', KeyN: 'minimap', KeyH: 'help',
   KeyB: 'rewind', Backspace: 'rewind', Equal: 'faster', NumpadAdd: 'faster', BracketRight: 'faster',
   Minus: 'slower', NumpadSubtract: 'slower', BracketLeft: 'slower', Digit1: 'speed1', Numpad1: 'speed1',
-  KeyF: 'fov', KeyX: 'lookReset', KeyU: 'wakes',
+  KeyF: 'fov', KeyX: 'lookReset', KeyU: 'wakes', KeyO: 'ears', KeyJ: 'reserve',
 };
 // gamepad standard: pulsante -> azione
-const PAD_ACTIONS = { 1: 'rewind', 3: 'camera', 8: 'map', 9: 'pause', 12: 'faster', 13: 'slower', 10: 'lookReset' };
+const PAD_ACTIONS = { 1: 'rewind', 2: 'ears', 3: 'camera', 8: 'map', 9: 'pause', 12: 'faster', 13: 'slower', 10: 'lookReset' };
 
 export class Input {
   constructor() {
     this.down = new Set();
     this.analog = { bL: 0, bR: 0, bar: 0 };     // barre a schermo
-    this.pad = { bL: 0, bR: 0, bar: 0, lookX: 0, lookY: 0, active: false };
+    this.pad = { bL: 0, bR: 0, bar: 0, lookX: 0, lookY: 0, ws: 0, active: false };
+    this.wsKb = 0;
     this.padPrev = [];
-    this.state = { bL: 0, bR: 0, bar: 0 };
+    this.state = { bL: 0, bR: 0, bar: 0, ws: 0 };
     this.look = { yaw: 0, pitch: 0 };            // velocita' di rotazione dello sguardo (rad/s)
     this.handlers = {};
     this.enabled = true;
@@ -71,12 +72,13 @@ export class Input {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     const gp = [...pads].find((p) => p && p.connected);
     const P = this.pad;
-    if (!gp) { P.active = false; P.bL = P.bR = P.bar = P.lookX = P.lookY = 0; return; }
+    if (!gp) { P.active = false; P.bL = P.bR = P.bar = P.lookX = P.lookY = P.ws = 0; return; }
     const b = (i) => (gp.buttons[i] ? gp.buttons[i].value : 0);
     const dz = (v) => (Math.abs(v) < 0.12 ? 0 : v);
     P.bL = b(6); P.bR = b(7);
     P.bar = Math.max(b(0), b(5), Math.max(0, -dz(gp.axes[1] || 0)));
     P.lookX = dz(gp.axes[2] || 0); P.lookY = dz(gp.axes[3] || 0);
+    P.ws = dz(gp.axes[0] || 0);
     // freno sinistro/destro anche dal grilletto superiore sinistro tenuto (virata progressiva)
     if (b(4) > 0.5) P.bL = Math.max(P.bL, 0.5);
     P.active = P.bL + P.bR + P.bar > 0.02 || P.active;
@@ -94,10 +96,15 @@ export class Input {
     const L = this.look;
     L.yaw = (this.isDown(LOOK_R) ? 1.6 : 0) - (this.isDown(LOOK_L) ? 1.6 : 0) + this.pad.lookX * 2.2;
     L.pitch = this.pad.lookY * 1.4;
-    if (!this.enabled) { s.bL = Math.max(0, s.bL - dt * 3); s.bR = Math.max(0, s.bR - dt * 3); s.bar = Math.max(0, s.bar - dt * 3); return s; }
+    if (!this.enabled) { s.bL = Math.max(0, s.bL - dt * 3); s.bR = Math.max(0, s.bR - dt * 3); s.bar = Math.max(0, s.bar - dt * 3); s.ws = 0; return s; }
+    // Shift + frecce: spostamento del peso nell'imbrago invece dei freni
+    const shift = this.down.has('ShiftLeft') || this.down.has('ShiftRight');
     const both = this.isDown(BOTH);
-    const l = both || this.isDown(LEFT);
-    const r = both || this.isDown(RIGHT);
+    const l = both || (!shift && this.isDown(LEFT));
+    const r = both || (!shift && this.isDown(RIGHT));
+    const wsT = shift ? (this.isDown(RIGHT) ? 1 : 0) - (this.isDown(LEFT) ? 1 : 0) : 0;
+    this.wsKb += Math.max(-dt * 2.5, Math.min(dt * 2.5, wsT - this.wsKb));
+    s.ws = Math.abs(this.pad.ws) > Math.abs(this.wsKb) ? this.pad.ws : this.wsKb;
     const bar = this.isDown(BAR);
     const ramp = (v, on, up = 0.8, dn = 2.4) => {
       if (on) return Math.min(1, (v < 0.16 ? 0.16 : v) + up * dt);

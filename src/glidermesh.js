@@ -23,7 +23,28 @@ export class GliderMesh {
     this.buildCanopy();
     this.buildLines();
     this.buildPilot();
+    this.buildReserve();
     this.brakes = { l: 0, r: 0 };
+    this.shape = { kL: 0, kR: 0, kF: 0, ears: 0, sep: 0, t: 0 };
+    this.shapeKey = '';
+  }
+
+  buildReserve() {
+    const g = new THREE.Group();
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(3.6, 28, 10, 0, Math.PI * 2, 0, Math.PI * 0.42),
+      new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.7, side: THREE.DoubleSide }));
+    dome.position.y = 12.5;
+    const band = new THREE.Mesh(new THREE.TorusGeometry(3.6 * Math.sin(Math.PI * 0.42), 0.12, 6, 28), new THREE.MeshStandardMaterial({ color: 0xe0582a }));
+    band.rotation.x = Math.PI / 2; band.position.y = 12.5 + 3.6 * Math.cos(Math.PI * 0.42);
+    const pts = [];
+    const rr = 3.6 * Math.sin(Math.PI * 0.42), yy = 12.5 + 3.6 * Math.cos(Math.PI * 0.42);
+    for (let k = 0; k < 14; k++) { const a = (k / 14) * Math.PI * 2; pts.push(Math.cos(a) * rr, yy, Math.sin(a) * rr, 0, 1.4, 0); }
+    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x888478, transparent: true, opacity: 0.6 }));
+    g.add(dome, band, lines);
+    g.visible = false;
+    this.reserveG = g;
+    this.root.add(g);
   }
 
   buildCanopy() {
@@ -110,8 +131,44 @@ export class GliderMesh {
       z = R.zle + 0.55 * R.c + dz * Math.cos(ang);
       yoff -= dz * Math.sin(ang);
     }
-    out[0] = R.cx + R.up[0] * yoff;
-    out[1] = R.cy + R.up[1] * yoff;
+    let x = R.cx + R.up[0] * yoff;
+    let y = R.cy + R.up[1] * yoff;
+    const S = this.shape;
+    if (S) {
+      const as = Math.abs(R.s), sg = R.s < 0 ? -1 : 1;
+      // stallo / vela sgonfia: arco che si chiude, profilo che si affloscia
+      if (S.sep > 0.02) {
+        const fl = Math.sin(S.t * 7 + R.s * 5) * 0.12 * S.sep;
+        x *= 1 - 0.2 * S.sep;
+        y -= S.sep * (0.5 * as * as + 0.35 * xs) + fl;
+        z += S.sep * 0.25 * Math.sin(S.t * 5 + R.s * 3);
+      }
+      // frontale: il bordo d'entrata si ripiega sotto e indietro
+      if (S.kF > 0.02) { x *= 1 - 0.08 * S.kF; y -= S.kF * (0.35 + 0.5 * (1 - as)); }
+      if (S.kF > 0.02 && xs < 0.62) {
+        const g = S.kF * 1.9 * (1 - 0.35 * as) * Math.min(1, (0.62 - xs) / 0.25);
+        const hz = R.zle + 0.62 * R.c, hy = y;
+        const dz = z - hz, dy = 0;
+        z = hz + dz * Math.cos(g) - dy * Math.sin(g);
+        y = hy + dz * Math.sin(g) + dy * Math.cos(g);
+      }
+      // chiusura asimmetrica e orecchie: la parte esterna dell'ala si piega sotto
+      const k = Math.max(sg < 0 ? S.kL : S.kR, S.ears * 0.2);
+      if (k > 0.02) {
+        const sh = 1 - Math.min(0.92, k * (S.ears * 0.2 >= (sg < 0 ? S.kL : S.kR) ? 1 : 1.15));
+        if (as > sh) {
+          const H = this.ribs[Math.round(((sg * sh + 1) / 2) * (this.ribs.length - 1))];
+          const u = Math.min(1, (as - sh) / 0.08);
+          const beta = (S.ears * 0.2 >= (sg < 0 ? S.kL : S.kR) ? 2.7 : 2.5) * u * (1 - 0.35 * xs) + Math.sin(S.t * 9 + as * 6) * 0.08 * u;
+          const ang = -sg * beta;
+          const dx = x - H.cx, dy = y - H.cy;
+          x = H.cx + dx * Math.cos(ang) - dy * Math.sin(ang);
+          y = H.cy + dx * Math.sin(ang) + dy * Math.cos(ang);
+        }
+      }
+    }
+    out[0] = x;
+    out[1] = y;
     out[2] = z;
     return out;
   }
@@ -201,8 +258,8 @@ export class GliderMesh {
     place(this.armR, 1, br);
   }
 
-  setBrakes(bl, br) {
-    if (Math.abs(bl - this.brakes.l) < 0.01 && Math.abs(br - this.brakes.r) < 0.01) return;
+  setBrakes(bl, br, force = false) {
+    if (!force && Math.abs(bl - this.brakes.l) < 0.01 && Math.abs(br - this.brakes.r) < 0.01) return;
     this.brakes.l = bl; this.brakes.r = br;
     this.updateCanopy(bl, br);
     this.canopyGeo.computeVertexNormals();
@@ -222,7 +279,23 @@ export class GliderMesh {
   update(f) {
     this.root.position.set(f.x, f.z, -f.y);
     this.att.rotation.set(f.pitch, -f.psi, -f.phi, 'YXZ');
-    this.setBrakes(f.input.bL, f.input.bR);
+    // forma della vela: chiusure, frontale, orecchie, stallo, emergenza
+    const S = this.shape;
+    S.kL = f.kL || 0; S.kR = f.kR || 0; S.kF = f.kF || 0; S.ears = f.ears || 0;
+    S.sep = Math.max(f.sepK || 0, f.spin ? 0.6 : 0, f.reserve === 2 ? 1 : 0);
+    S.t = f.t || 0;
+    const moving = S.kL + S.kR + S.kF + S.ears + S.sep > 0.02;
+    const key = moving ? `m${Math.round(S.t * 30)}_${Math.round(S.kL * 60)}_${Math.round(S.kR * 60)}_${Math.round(S.kF * 60)}_${Math.round(S.ears * 60)}_${Math.round(S.sep * 60)}` : 'still';
+    const force = key !== this.shapeKey && (moving || this.shapeKey !== 'still');
+    this.shapeKey = key;
+    this.setBrakes(f.input.bL, f.input.bR, force);
+    const rg = this.reserveG;
+    rg.visible = !!f.reserve;
+    if (f.reserve) {
+      const s = f.reserve === 2 ? 1 : Math.min(1, (f.reserveT || 0) / 2.4) ** 2;
+      rg.scale.set(0.2 + 0.8 * s, s, 0.2 + 0.8 * s);
+      rg.rotation.y = -f.psi;
+    }
   }
 
   dispose() {
