@@ -14,10 +14,11 @@ export const WINGS = {
     dyn: {
       m: 95, mw: 12, S: 26, a: 3.4, alpha0: -0.03, alphaTrim: 8.5, barDeg: 6, brakeDeg: 4,
       SCdp: 0.45, CD0: 0.03, Ki: 0.07, bStall: 0.85, brakeExp: 1.25,
-      Cq: 1300, Ix: 1.25, rollW: 1.55, rollZ: 0.8, wsBank: 10, sepT: 0.55, kd: 0.5, surgeCol: 0.35,
+      Cq: 1300, Ix: 1.25, rollW: 1.55, rollZ: 0.32, wsBank: 10, sepT: 0.55, kd: 0.5, surgeCol: 0.35,
       marginA: 11.2, marginF: 10.8, colYaw: 1.3, colBank: 60, hold: 0.7, tauOpen: 0.9, tauFront: 0.6, cravP: 0,
       frontToAsym: 0.15, bSpinTrim: 0.97, bSpinSlowDrop: 0.27, spinT: 0.65, spinRate: 1.9, spinExit: 0.6,
       spiralLock: 0, surge: 1.0, recover: 0.9, earsTau: 1.0,
+      rollTau: 2.6, rollEnMax: 1.45, spiralIn: 0.45, spiralTau: 2.6, spiralOut: 2.2, unloadDeg: 16, bstSlow: 0.6, SCb: 27, bstOpen: 0.55,
     },
     colors: [0xf2f4f7, 0x1f6fc9, 0xf2f4f7, 0xf2c230],
     pilotColor: 0x2c3440,
@@ -31,10 +32,11 @@ export const WINGS = {
     dyn: {
       m: 95, mw: 10, S: 22.5, a: 3.6, alpha0: -0.03, alphaTrim: 8.0, barDeg: 7.5, brakeDeg: 4,
       SCdp: 0.36, CD0: 0.026, Ki: 0.06, bStall: 0.78, brakeExp: 1.25,
-      Cq: 650, Ix: 1.2, rollW: 2.1, rollZ: 0.55, wsBank: 14, sepT: 0.32, kd: 0.32, surgeCol: 0.8,
+      Cq: 650, Ix: 1.2, rollW: 1.8, rollZ: 0.26, wsBank: 14, sepT: 0.32, kd: 0.32, surgeCol: 0.8,
       marginA: 10, marginF: 9.5, colYaw: 2.3, colBank: 85, hold: 1.6, tauOpen: 2.0, tauFront: 1.0, cravP: 0.3,
       frontToAsym: 0.4, bSpinTrim: 0.9, bSpinSlowDrop: 0.3, spinT: 0.35, spinRate: 2.7, spinExit: 0.9,
       spiralLock: 0.97, surge: 1.6, recover: 1.3, earsTau: 1.6,
+      rollTau: 2.4, rollEnMax: 1.5, spiralIn: 0.5, spiralTau: 2.0, spiralOut: 2.4, unloadDeg: 16, bstSlow: 0.5, SCb: 23, bstOpen: 0.45,
     },
     colors: [0xd62f2f, 0xf5f5f5, 0x1d1d21, 0xd62f2f],
     pilotColor: 0x22262c,
@@ -70,6 +72,8 @@ function calibrate(w) {
   D.I = ((D.m - D.mw) * D.hp * D.hp + D.mw * D.hw * D.hw) * D.Ix;
   D.chord = D.S / w.span;
   D.halfSpan = w.span / 2;
+  D.swingL = D.swingL ?? 0.3 * w.lines;
+  D.appTau = D.appTau ?? 0.4;   // braccio del pendolo laterale per la tensione dei cordini
   const N = 41;
   const tab = { c: [], V: [], gam: [], th: [], thR: [], alpha: [], dCL: [], dCD: [] };
   const mg = D.m * G;

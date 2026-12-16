@@ -6,6 +6,9 @@ const LEFT = ['ArrowLeft', 'KeyA'];
 const RIGHT = ['ArrowRight', 'KeyD'];
 const BOTH = ['ArrowDown', 'KeyS'];
 const BAR = ['ArrowUp', 'KeyW', 'Space'];
+const A_L = ['Comma'];        // bretella A sinistra (chiusura indotta)
+const A_R = ['Period'];       // bretella A destra
+const B_B = ['KeyZ'];         // bretelle B (stallo in B)
 const LOOK_L = ['KeyQ'];
 const LOOK_R = ['KeyE'];
 const ACTIONS = {
@@ -21,11 +24,11 @@ const PAD_ACTIONS = { 1: 'rewind', 2: 'ears', 3: 'camera', 8: 'map', 9: 'pause',
 export class Input {
   constructor() {
     this.down = new Set();
-    this.analog = { bL: 0, bR: 0, bar: 0 };     // barre a schermo
+    this.analog = { bL: 0, bR: 0, bar: 0, aL: 0, aR: 0, bB: 0 };     // barre e tasti a schermo
     this.pad = { bL: 0, bR: 0, bar: 0, lookX: 0, lookY: 0, ws: 0, active: false };
     this.wsKb = 0;
     this.padPrev = [];
-    this.state = { bL: 0, bR: 0, bar: 0, ws: 0 };
+    this.state = { bL: 0, bR: 0, bar: 0, ws: 0, aL: 0, aR: 0, bB: 0 };
     this.look = { yaw: 0, pitch: 0 };            // velocita' di rotazione dello sguardo (rad/s)
     this.handlers = {};
     this.enabled = true;
@@ -37,7 +40,7 @@ export class Input {
       this.down.add(code);
     });
     window.addEventListener('keyup', (e) => this.down.delete(e.code));
-    window.addEventListener('blur', () => { this.down.clear(); this.analog.bL = this.analog.bR = this.analog.bar = 0; });
+    window.addEventListener('blur', () => { this.down.clear(); for (const k of Object.keys(this.analog)) this.analog[k] = 0; });
   }
 
   on(action, fn) { (this.handlers[action] ||= []).push(fn); }
@@ -96,7 +99,10 @@ export class Input {
     const L = this.look;
     L.yaw = (this.isDown(LOOK_R) ? 1.6 : 0) - (this.isDown(LOOK_L) ? 1.6 : 0) + this.pad.lookX * 2.2;
     L.pitch = this.pad.lookY * 1.4;
-    if (!this.enabled) { s.bL = Math.max(0, s.bL - dt * 3); s.bR = Math.max(0, s.bR - dt * 3); s.bar = Math.max(0, s.bar - dt * 3); s.ws = 0; return s; }
+    if (!this.enabled) {
+      for (const k of ['bL', 'bR', 'bar', 'aL', 'aR', 'bB']) s[k] = Math.max(0, s[k] - dt * 3);
+      s.ws = 0; return s;
+    }
     // Shift + frecce: spostamento del peso nell'imbrago invece dei freni
     const shift = this.down.has('ShiftLeft') || this.down.has('ShiftRight');
     const both = this.isDown(BOTH);
@@ -122,6 +128,12 @@ export class Input {
     s.bL = follow(s.bL, Math.max(kb.bL, A.bL, P.bL));
     s.bR = follow(s.bR, Math.max(kb.bR, A.bR, P.bR));
     s.bar = follow(s.bar, Math.max(kb.bar, A.bar, P.bar));
+    // bretelle: le A si tirano di colpo (a meta'), le B si portano giu' in un secondo
+    kb.aL = ramp(kb.aL || 0, this.isDown(A_L), 3, 4); kb.aR = ramp(kb.aR || 0, this.isDown(A_R), 3, 4);
+    kb.bB = ramp(kb.bB || 0, this.isDown(B_B), 1.2, 3);
+    s.aL = follow(s.aL, Math.max(Math.min(kb.aL, 0.65), A.aL));
+    s.aR = follow(s.aR, Math.max(Math.min(kb.aR, 0.65), A.aR));
+    s.bB = follow(s.bB, Math.max(kb.bB, A.bB));
     return s;
   }
 }

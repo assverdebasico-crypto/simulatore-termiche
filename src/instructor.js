@@ -17,6 +17,7 @@ export class Instructor {
     this.voice = null;
     this.colStart = null;
     this.flags = {};
+    this.school = null;          // prova guidata: { mute: Set di messaggi da tacere }
     const pick = () => {
       if (!('speechSynthesis' in window)) return;
       const vs = speechSynthesis.getVoices();
@@ -33,6 +34,7 @@ export class Instructor {
 
   say(key, text, prio = 5, cooldown = 6, kind = 'warn') {
     if (this.mode === 'off') return;
+    if (this.school && this.school.mute.has(key)) return;
     const now = performance.now() / 1000;
     if (this.last[key] && now - this.last[key] < cooldown) return;
     if (this.cur && this.cur.until > now && this.cur.prio > prio) return;
@@ -57,7 +59,7 @@ export class Instructor {
   attach(f) {
     f.on('stall', () => this.say('stall', 'Stallo! Alza le mani, piano e insieme. Poi frena l\'abbattuta.', 9, 4, 'bad'));
     f.on('stallExit', () => this.say('stallExit', 'La vela riparte: frena per fermare l\'abbattuta!', 8, 3, 'warn'));
-    f.on('deepstall', () => this.say('deep', 'Stallo paracadutale: alza del tutto le mani, spingi l\'acceleratore.', 9, 5, 'bad'));
+    f.on('deepstall', (d) => this.say('deep', d && d.lock ? 'Stallo paracadutale: la vela non riparte da sola. Mani alte e spingi l\'acceleratore!' : 'Stallo paracadutale: alza del tutto le mani, spingi l\'acceleratore.', 9, 5, 'bad'));
     f.on('spin', (s) => this.say('spin', `Vite! Rilascia il freno ${brakeName(s)}!`, 10, 2.5, 'bad'));
     f.on('spinExit', () => this.say('spinExit', 'Fuori dalla vite: un colpo di freni per fermare l\'abbattuta.', 8, 3, 'warn'));
     f.on('collapse', (c) => {
@@ -65,9 +67,13 @@ export class Instructor {
       const big = c.k > 0.45 ? ` poi pompa il ${brakeName(c.side)}` : '';
       const txt = c.cravat
         ? `Cravatta a ${sideName(c.side)}! Tieni la direzione e pompa a fondo il freno ${brakeName(c.side)}.`
-        : `Chiusura a ${sideName(c.side)}! Tieni la direzione col freno ${brakeName(-c.side)} e sposta il peso a ${sideName(-c.side)},${big}.`;
+        : c.why === 'scarico'
+          ? `Ala esterna scarica, chiusa a ${sideName(c.side)}! Tieni la direzione; in cima frena l'esterno.`
+          : `Chiusura a ${sideName(c.side)}! Tieni la direzione col freno ${brakeName(-c.side)} e sposta il peso a ${sideName(-c.side)},${big}.`;
       this.say('collapse', txt.replace(',.', '.'), 9, 2, 'bad');
     });
+    f.on('bstall', () => this.say('bstall', 'Stallo in B: tieni le B ferme e simmetriche. Per uscire rilasciale insieme, decise.', 7, 6, 'info'));
+    f.on('bstallExit', () => this.say('bstallExit', 'Vela ripartita: un colpo di freno se abbatte.', 6, 4, 'ok'));
     f.on('frontal', () => this.say('frontal', 'Frontale! Non frenare a fondo: un colpo deciso e simmetrico la aiuta a riaprirsi.', 9, 3, 'bad'));
     f.on('reopen', (s) => { if (s) this.say('reopen', 'Riaperta. Riprendi la rotta con dolcezza.', 4, 4, 'ok'); this.colStart = null; });
     f.on('cravatOpen', () => this.say('cravOpen', 'Cravatta liberata.', 5, 4, 'ok'));
@@ -83,6 +89,13 @@ export class Instructor {
     const th0 = tabAt(D, 'th', 0);
     const fl = this.flags;
     const m = f.mode;
+    // nella prova guidata parla lo spartito: qui restano solo gli avvisi di sicurezza
+    if (this.school) {
+      const bad0 = m === 'vite' || m === 'cravatta' || m === 'paracadutale' || (m === 'stallo' && f.agl < 200);
+      fl.badT = bad0 ? (fl.badT || 0) + 0.25 : 0;
+      if (fl.badT > 9 && f.agl < 450 && !f.reserve) this.say('throw', 'Non ne stai uscendo e sei basso: lancia l\'emergenza! Tasto J.', 10, 8, 'bad');
+      return;
+    }
     // emergenza consigliata se l'inconveniente non si risolve ed e' basso
     const bad = m === 'vite' || m === 'cravatta' || m === 'paracadutale' || (m === 'stallo' && f.agl < 200);
     fl.badT = bad ? (fl.badT || 0) + 0.25 : 0;

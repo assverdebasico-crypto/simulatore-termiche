@@ -12,21 +12,36 @@ function airfoil(xi, t) {
   return [yc + yt, yc - yt * 0.55];
 }
 
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+
 export class GliderMesh {
-  constructor(wing) {
+  constructor(wing, opts = {}) {
     this.wing = wing;
+    this.ghost = !!opts.ghost;
     this.root = new THREE.Group();          // posizione: piedi del pilota
     this.att = new THREE.Group();           // assetto, ruota attorno ai fianchi del pilota
     this.att.position.y = 1.0;
-    this.att.rotation.order = 'YXZ';
+    // ordine come nel modello di volo: prua, poi inclinazione laterale, poi beccheggio attorno all'asse della vela
+    this.att.rotation.order = 'YZX';
+    this._qs = new THREE.Quaternion();
     this.root.add(this.att);
     this.buildCanopy();
     this.buildLines();
     this.buildPilot();
     this.buildReserve();
     this.brakes = { l: 0, r: 0 };
-    this.shape = { kL: 0, kR: 0, kF: 0, ears: 0, sep: 0, t: 0 };
+    this.shape = { kL: 0, kR: 0, kF: 0, ears: 0, sep: 0, kB: 0, t: 0 };
     this.shapeKey = '';
+    this.risers = { a: 0, b: 0 };
+    if (this.ghost) {
+      // vela fantasma (prova guidata): semitrasparente, senza ombre
+      this.root.traverse((o) => {
+        if (!o.material) return;
+        o.material.transparent = true; o.material.opacity = o.isLineSegments ? 0.18 : 0.3; o.material.depthWrite = false;
+        o.renderOrder = 9;
+      });
+      this.reserveG.visible = false;
+    }
   }
 
   buildReserve() {
@@ -152,6 +167,17 @@ export class GliderMesh {
         z = hz + dz * Math.cos(g) - dy * Math.sin(g);
         y = hy + dz * Math.sin(g) + dy * Math.cos(g);
       }
+      // stallo in B: il profilo si spezza lungo la fila B, la parte dietro pende giu', l'arco si stringe
+      if (S.kB > 0.02) {
+        x *= 1 - 0.1 * S.kB;
+        y -= S.kB * (0.35 * as * as + 0.1);
+        if (xs > 0.3) {
+          const g = S.kB * (1.25 + 0.12 * Math.sin(S.t * 6 + R.s * 4)) * Math.min(1, (xs - 0.3) / 0.12);
+          const hz = R.zle + 0.3 * R.c, dz = z - hz;
+          z = hz + dz * Math.cos(g);
+          y -= dz * Math.sin(g);
+        }
+      }
       // chiusura asimmetrica e orecchie: la parte esterna dell'ala si piega sotto
       const k = Math.max(sg < 0 ? S.kL : S.kR, S.ears * 0.2);
       if (k > 0.02) {
@@ -245,9 +271,13 @@ export class GliderMesh {
   }
 
   updateArms(bl, br) {
+    const R = this.risers || { a: 0, b: 0 };
     const place = (arm, sx, b) => {
       const sh = new THREE.Vector3(sx * 0.2, 0.52, 0.02);
       const hand = new THREE.Vector3(sx * 0.3, 0.55 - b * 0.55 + 0.03, 0.12 - b * 0.08);
+      // mani sulle bretelle A o B (in alto, sopra le spalle) quando le si tira
+      const up = Math.max(R.b, sx < 0 ? R.aL || 0 : R.aR || 0);
+      if (up > 0.02) hand.lerp(new THREE.Vector3(sx * 0.24, 1.0 - 0.32 * up, sx < 0 && R.aL ? -0.06 : 0.02), Math.min(1, up * 4));
       const mid = sh.clone().add(hand).multiplyScalar(0.5);
       const dir = hand.clone().sub(sh);
       arm.position.copy(mid);
@@ -278,19 +308,25 @@ export class GliderMesh {
   // aggiorna posa da stato di volo (coordinate locali -> three.js)
   update(f) {
     this.root.position.set(f.x, f.z, -f.y);
-    this.att.rotation.set(f.pitch, -f.psi, -f.phi, 'YXZ');
-    // forma della vela: chiusure, frontale, orecchie, stallo, emergenza
+    this.att.rotation.set(f.pitch || 0, -f.psi, -f.phi, 'YZX');
+    // la vela si allinea al vento relativo anche quando arriva di lato (spirale picchiata: muso verso il basso)
+    if (f.slip) { this._qs.setFromAxisAngle(Y_AXIS, -f.slip * 0.85); this.att.quaternion.multiply(this._qs); }
+    // forma della vela: chiusure, frontale, orecchie, stallo, stallo in B, emergenza
     const S = this.shape;
-    S.kL = f.kL || 0; S.kR = f.kR || 0; S.kF = f.kF || 0; S.ears = f.ears || 0;
+    S.kL = f.kL || 0; S.kR = f.kR || 0; S.kF = f.kF || 0; S.ears = f.ears || 0; S.kB = f.kB || 0;
     S.sep = Math.max(f.sepK || 0, f.spin ? 0.6 : 0, f.reserve === 2 ? 1 : 0);
     S.t = f.t || 0;
-    const moving = S.kL + S.kR + S.kF + S.ears + S.sep > 0.02;
-    const key = moving ? `m${Math.round(S.t * 30)}_${Math.round(S.kL * 60)}_${Math.round(S.kR * 60)}_${Math.round(S.kF * 60)}_${Math.round(S.ears * 60)}_${Math.round(S.sep * 60)}` : 'still';
+    const inp = f.input || {};
+    const rs = this.risers;
+    const rk = `${Math.round((inp.bB || 0) * 20)}_${Math.round((inp.aL || 0) * 20)}_${Math.round((inp.aR || 0) * 20)}`;
+    rs.b = inp.bB || 0; rs.aL = inp.aL || 0; rs.aR = inp.aR || 0;
+    const moving = S.kL + S.kR + S.kF + S.ears + S.sep + S.kB > 0.02;
+    const key = (moving ? `m${Math.round(S.t * 30)}_${Math.round(S.kL * 60)}_${Math.round(S.kR * 60)}_${Math.round(S.kF * 60)}_${Math.round(S.ears * 60)}_${Math.round(S.sep * 60)}_${Math.round(S.kB * 60)}` : 'still') + rk;
     const force = key !== this.shapeKey && (moving || this.shapeKey !== 'still');
     this.shapeKey = key;
     this.setBrakes(f.input.bL, f.input.bR, force);
     const rg = this.reserveG;
-    rg.visible = !!f.reserve;
+    rg.visible = !!f.reserve && !this.ghost;
     if (f.reserve) {
       const s = f.reserve === 2 ? 1 : Math.min(1, (f.reserveT || 0) / 2.4) ** 2;
       rg.scale.set(0.2 + 0.8 * s, s, 0.2 + 0.8 * s);

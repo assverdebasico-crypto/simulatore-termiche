@@ -1,6 +1,6 @@
 // Service worker: rete prima per il sito (aggiornamenti immediati), cache come riserva per l'uso offline.
 // Le tile satellitari vanno prima in cache: cambiano di rado e cosi' il secondo avvio e' rapido.
-const CACHE = 'termiche-v3';
+const CACHE = 'termiche-v4';
 const TILES = 'termiche-tiles-v1';
 const KEEP = [CACHE, TILES, 'termiche-osm-v1'];
 self.addEventListener('install', () => self.skipWaiting());

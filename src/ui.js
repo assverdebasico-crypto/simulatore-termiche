@@ -167,14 +167,15 @@ export function showDebrief(f, terrain, cfg, onAgain, onMenu) {
     const turn = e.dpsi !== undefined ? Math.abs(e.dpsi) * 180 / Math.PI : 0;
     let txt = '', cls = '';
     if (e.type === 'chiusura') {
-      txt = `Chiusura${sideTxt(e.side)} del ${Math.round(e.k * 100)}%` + (e.dur ? `, riaperta in ${e.dur.toFixed(1)} s` : '') + lost
+      txt = `Chiusura${sideTxt(e.side)} del ${Math.round(e.k * 100)}%` + (e.why === 'indotta' ? ' (con la A)' : e.why === 'scarico' ? ' (ala esterna scarica)' : '') + (e.dur ? `, riaperta in ${e.dur.toFixed(1)} s` : '') + lost
         + (e.dpsi !== undefined ? `, rotta cambiata di ${turn.toFixed(0)}°` : '');
       cls = turn < 45 ? 'ok' : 'ko';
       txt += turn < 45 ? ' — direzione tenuta bene' : ' — contrasta prima e di più col freno del lato aperto';
     } else if (e.type === 'frontale') { txt = 'Frontale' + (e.dur ? `, riaperta in ${e.dur.toFixed(1)} s` : '') + lost; cls = 'ko'; }
     else if (e.type === 'stallo') { txt = 'Stallo' + (e.dur ? `, durato ${e.dur.toFixed(1)} s` : '') + lost + ' — troppo freno o termica presa coi freni giù'; cls = 'ko'; }
     else if (e.type === 'vite') { txt = `Vite negativa${sideTxt(e.side)}` + (e.dur ? `, durata ${e.dur.toFixed(1)} s` : '') + lost + ' — un freno solo troppo giù o troppo in fretta'; cls = 'ko'; }
-    else if (e.type === 'paracadutale') { txt = 'Stallo paracadutale — uscita lasciando del tutto i freni'; cls = 'ko'; }
+    else if (e.type === 'paracadutale') { txt = 'Stallo paracadutale — uscita lasciando del tutto i freni e con l\'acceleratore'; cls = 'ko'; }
+    else if (e.type === 'stalloB') { txt = 'Stallo in B' + (e.dur ? `, tenuto ${e.dur.toFixed(0)} s` : '') + lost; cls = 'ok'; }
     else if (e.type === 'emergenza') { txt = 'Emergenza lanciata'; cls = 'ko'; }
     else return '';
     return `<div class="${cls}"><b>${mmss(e.t)}</b>${txt}</div>`;

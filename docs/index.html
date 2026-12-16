@@ -14,7 +14,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Termiche">
-<link rel="stylesheet" href="css/app.css?v=8b1d8c09">
+<link rel="stylesheet" href="css/app.css?v=e04f2cdf">
 </head>
 <body>
 <canvas id="view"></canvas>
@@ -49,17 +49,17 @@
 <div id="ctrls" class="hidden">
   <div id="c-left" class="cbar brake left">
     <div class="cpct" id="c-lp">0%</div>
-    <div class="track"><div class="fill" id="c-lf"></div><i class="mk m1"><em>spalle</em></i><i class="mk m2"><em>fianchi</em></i><i class="stallz"></i></div>
+    <div class="track"><div class="fill" id="c-lf"></div><i class="mk m1"><em>spalle</em></i><i class="mk m2"><em>fianchi</em></i><i class="stallz"></i><i class="ghost hidden" id="g-l"></i></div>
     <div class="clbl">freno sx</div>
   </div>
   <div id="c-acc" class="cbar acc">
     <div class="cpct" id="c-ap">0%</div>
-    <div class="track"><div class="fill" id="c-af"></div></div>
+    <div class="track"><div class="fill" id="c-af"></div><i class="ghost acc hidden" id="g-a"></i></div>
     <div class="clbl">acc. ↑</div>
   </div>
   <div id="c-right" class="cbar brake right">
     <div class="cpct" id="c-rp">0%</div>
-    <div class="track"><div class="fill" id="c-rf"></div><i class="mk m1"><em>spalle</em></i><i class="mk m2"><em>fianchi</em></i><i class="stallz"></i></div>
+    <div class="track"><div class="fill" id="c-rf"></div><i class="mk m1"><em>spalle</em></i><i class="mk m2"><em>fianchi</em></i><i class="stallz"></i><i class="ghost hidden" id="g-r"></i></div>
     <div class="clbl">freno dx</div>
   </div>
 </div>
@@ -97,6 +97,8 @@
     <span><b>Acceleratore</b>: <kbd>↑</kbd>, <kbd>W</kbd> o <kbd>Spazio</kbd>, oppure spingi in alto la barra «acc.» vicino al freno sinistro.</span>
     <span><b>Peso</b>: <kbd>Shift</kbd> + <kbd>←</kbd>/<kbd>→</kbd> (o levetta sinistra del gamepad) sposta il peso nell'imbrago: serve per virare senza freni, con le orecchie e per tenere la direzione in una chiusura.</span>
     <span><b>Inconvenienti</b>: <kbd>O</kbd> orecchie dentro/fuori (scendi di più) · <kbd>J</kbd> due volte lancia l'emergenza. Pompare = tirare e rilasciare più volte il freno del lato chiuso.</span>
+    <span><b>Bretelle</b>: <kbd>,</kbd> / <kbd>.</kbd> tirano giù la A sinistra / destra (chiusura indotta, insieme = frontale) · <kbd>Z</kbd> tenuto tira le B (stallo in B).</span>
+    <span><b>Scuola manovre</b>: <kbd>Spazio</kbd> pausa · <kbd>←</kbd><kbd>→</kbd> ±2 s · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> viste · trascina sullo spartito per spostarti nel tempo.</span>
     <span><b>Gamepad</b>: grilletti LT/RT freni, A o RB acceleratore, levetta destra sguardo, B riavvolgi, Y vista, croce su/giù velocità.</span>
     <span><b>Sguardo</b>: <kbd>Q</kbd> <kbd>E</kbd> o trascina la scena; doppio clic o <kbd>X</kbd> torna avanti. <kbd>F</kbd> cambia il campo visivo.</span>
     <span><b>Mirini</b>: bianco = dove punta la vela (prua), ambra = dove stai andando davvero (rotta, con la discesa): se l'ambra è sotto un ostacolo, ci arrivi addosso.</span>
@@ -142,6 +144,7 @@
     <div class="note" id="m-world"></div>
   </section>
   <button id="m-go" class="go">Decolla</button>
+  <button id="m-school" class="sec">Scuola manovre · spirale, wingover, inconvenienti</button>
   <div class="keys">
     <span><kbd>←</kbd><kbd>→</kbd> o <kbd>A</kbd><kbd>D</kbd> freni (tieni = virata più stretta) · oppure trascina le barre ai lati</span>
     <span><kbd>↓</kbd>/<kbd>S</kbd> entrambi · <kbd>↑</kbd>/<kbd>W</kbd>/<kbd>Spazio</kbd> acceleratore · gamepad: grilletti = freni</span>
@@ -151,6 +154,52 @@
     <span><kbd>C</kbd> vista · <kbd>M</kbd> mappa · <kbd>P</kbd> pausa · <kbd>R</kbd> rivola · <kbd>K</kbd> suono · <kbd>G</kbd> giornata · <kbd>T</kbd>/<kbd>Y</kbd> ora ±15' · <kbd>H</kbd> comandi</span>
   </div>
   <div class="credits" id="m-credits">Terreno: Copernicus DEM GLO-30 (© DLR, Airbus DS, ESA/UE) · Mappa ed edifici: © OpenStreetMap contributors (ODbL) · Immagini satellitari: © Esri, Maxar, Earthstar Geographics e la comunità GIS</div>
+</div>
+
+<div id="sc-list" class="panel center hidden">
+  <div class="dp-head"><h2>Scuola manovre</h2><button id="sc-list-close" class="sec small">Indietro</button></div>
+  <div class="note">Sopra il mare davanti a Letojanni, a 1250 m, in aria calma: come in un corso SIV. Ogni manovra è volata dal motore di volo: guardala al rallentatore, poi prova tu.</div>
+  <div id="sc-groups"></div>
+</div>
+
+<div id="school" class="hidden">
+  <div class="sc-top">
+    <div class="sc-title"><b id="sc-name"></b><span id="sc-variant"></span></div>
+    <div class="sc-btns">
+      <div class="seg" id="sc-views"></div>
+      <button id="sc-pip" class="segb">3 viste</button>
+      <div class="seg" id="sc-speeds"></div>
+      <button id="sc-voice" class="segb">voce</button>
+      <button id="sc-exit" class="segb">Esci</button>
+    </div>
+  </div>
+  <div class="sc-mid"><div id="sc-phase" class="sc-phase"></div><div id="sc-read" class="sc-read"></div><div id="sc-todo" class="sc-todo"></div></div>
+  <div id="sc-pips"><div></div><div></div></div>
+  <div id="sc-tbtns" class="sc-tbtns">
+    <button id="sc-tal">A sx</button><button id="sc-tar">A dx</button><button id="sc-tb">B</button><button id="sc-tears">orecchie</button>
+  </div>
+  <div class="sc-bottom">
+    <div id="sc-say" class="sc-say"></div>
+    <canvas id="sc-canvas"></canvas>
+    <div class="sc-row">
+      <button id="sc-play" class="segb big">❚❚</button>
+      <button id="sc-restart" class="segb big" title="Da capo">⟲</button>
+      <span class="k">cosa succede se…</span>
+      <div class="chips small" id="sc-vars"></div>
+      <button id="sc-other" class="segb">altre manovre</button>
+      <button id="sc-try" class="go small">Prova tu</button>
+    </div>
+  </div>
+</div>
+
+<div id="sc-result" class="panel center hidden">
+  <h2 id="sr-title" class="verdict"></h2>
+  <div class="d-events" id="sr-list-items"></div>
+  <div class="btns">
+    <button id="sr-again" class="go">Riprova</button>
+    <button id="sr-demo">Rivedi la dimostrazione</button>
+    <button id="sr-list">Altre manovre</button>
+  </div>
 </div>
 
 <div id="pause" class="panel center hidden">
@@ -201,6 +250,6 @@
   </div>
 </div>
 <noscript>Serve JavaScript e WebGL2.</noscript>
-<script type="module" src="js/app.27ad5e0d.js"></script>
+<script type="module" src="js/app.766cf53c.js"></script>
 </body>
 </html>

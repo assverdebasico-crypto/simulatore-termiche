@@ -26,8 +26,10 @@ import { Satellite } from './satellite.js';
 import { ObstacleField, WakeOverlay } from './turbulence.js';
 import { loadBuildings, buildBuildingMeshes } from './buildings.js';
 import { Instructor } from './instructor.js';
+import { School } from './school.js';
+import { calmAtmo } from './schoolsim.js';
 
-const VERSION = 'tappa 3 · v3.0';
+const VERSION = 'tappa 3½ · v3.5';
 const INC = { off: 0, real: 1, severi: 1.5 };
 const SPEEDS = [1, 2, 4, 8, 16, 32];
 const TURB = { off: 0, real: 1, forte: 1.6 };
@@ -162,7 +164,7 @@ async function main() {
   // ------------------------------------------------------------ stato, tempo, giornata
   const st = { mode: 'menu', paused: false, date: '', minutes: 750, t: 0, sunTimer: 0, warnTimer: 0, shadowTimer: 0, fps: 60, panelPaused: false, speed: 1 };
   const obstacles = new ObstacleField(terrain);
-  let day = null, atmo = null, flight = null, menu = null, dayPanel = null;
+  let day = null, atmo = null, flight = null, menu = null, dayPanel = null, school = null;
 
   const sunAtFor = (date) => (m) => {
     const p = sunPosition(localToUTC(date, m), sites.origin.lat, sites.origin.lon);
@@ -270,7 +272,7 @@ async function main() {
     if (!quiet) hud.toast(k === 1 ? 'velocità normale' : `tempo ×${k}`, 'info', 900);
   };
   const stepSpeed = (d) => {
-    if (st.mode !== 'flight') return;
+    if (st.mode !== 'flight' || st.trial) return;
     const i = Math.max(0, Math.min(SPEEDS.length - 1, SPEEDS.indexOf(st.speed) + d));
     if (d > 0 && flight.agl < 60) { hud.toast('Sotto 60 m dal suolo il tempo resta normale', 'warn', 1400); return; }
     setSpeed(SPEEDS[i]);
@@ -292,6 +294,8 @@ async function main() {
   };
 
   const startFlight = (cfg) => {
+    if (school && school.active) school.exit(true);
+    st.trial = null; st.trialDone = false; flight.atmo = atmo;
     vario.start();
     setSpeed(1, true);
     st.date = cfg.date; st.minutes = cfg.minutes;
@@ -328,7 +332,9 @@ async function main() {
   };
 
   const toMenu = () => {
-    st.mode = 'menu'; st.paused = false;
+    if (school && school.active) { school.exit(); return; }
+    st.mode = 'menu'; st.paused = false; st.trial = null; st.trialDone = false;
+    flight.atmo = atmo;
     coach.reset();
     hideDebrief(); showPause(false); map.toggleFull(false);
     hud.show(false); cockpit.show(false); map.toggleMini(false);
@@ -353,15 +359,19 @@ async function main() {
     dayPanel.open();
   };
   input.on('camera', () => { if (st.mode === 'flight') hud.toast(MODE_LABEL[rig.cycle()], 'info', 1200); });
-  input.on('map', () => { if (st.mode !== 'menu') map.toggleFull(); });
+  input.on('map', () => { if (st.mode !== 'menu' && st.mode !== 'school' && !st.trial) map.toggleFull(); });
   input.on('minimap', () => { if (st.mode !== 'menu') map.toggleMini(); });
   input.on('pause', () => {
     if (dayPanel.isOpen()) { dayPanel.close(); return; }
     if (map.fullOn) { map.toggleFull(false); return; }
+    if (st.trialDone) return;
     if (st.mode === 'flight') setPause(!st.paused);
   });
-  input.on('day', () => { if (dayPanel.isOpen()) dayPanel.close(); else openDay(); });
-  input.on('restart', () => { if (st.mode !== 'menu') startFlight(menu.cfg); });
+  input.on('day', () => { if (st.mode === 'school' || st.trial) return; if (dayPanel.isOpen()) dayPanel.close(); else openDay(); });
+  input.on('restart', () => {
+    if (st.trial) school.startTrial();
+    else if (st.mode !== 'menu' && st.mode !== 'school') startFlight(menu.cfg);
+  });
   input.on('sound', () => { vario.setEnabled(!vario.enabled); hud.toast(vario.enabled ? 'vario sonoro acceso' : 'vario sonoro spento', 'info', 1200); });
   input.on('labels', () => hud.toast(labels.toggle() ? 'nomi dei paesi visibili' : 'nomi dei paesi nascosti', 'info', 1200));
   const shiftTime = (m) => {
@@ -382,7 +392,7 @@ async function main() {
   input.on('rewind', rewind);
   input.on('faster', () => stepSpeed(1));
   input.on('slower', () => stepSpeed(-1));
-  input.on('speed1', () => { if (st.mode === 'flight') setSpeed(1); });
+  input.on('speed1', () => { if (st.mode === 'flight' && !st.trial) setSpeed(1); });
   input.on('lookReset', () => rig.resetLook());
   input.on('fov', () => {
     const i = (FOVS.indexOf(menu.cfg.fov) + 1) % FOVS.length;
@@ -407,7 +417,7 @@ async function main() {
   $('m-day').onclick = () => openDay();
   $('map-full').onclick = () => map.toggleFull(false);
   $('p-resume').onclick = () => setPause(false);
-  $('p-restart').onclick = () => startFlight(menu.cfg);
+  $('p-restart').onclick = () => (st.trial ? school.startTrial() : startFlight(menu.cfg));
   $('p-menu').onclick = toMenu;
   $('d-map').onclick = () => map.toggleFull(true);
 
@@ -437,6 +447,7 @@ async function main() {
   $('t-ears').onclick = () => { if (st.mode === 'flight') flight.toggleEars(); };
   $('t-res').onclick = () => input.fire('reserve');
   flight.on('landed', (r) => {
+    if (st.trial) { school.endTrial('landed'); return; }
     st.mode = 'landed';
     coach.hide();
     vario.setPaused(true);
@@ -447,6 +458,54 @@ async function main() {
       showDebrief(flight, terrain, menu.cfg, () => startFlight(menu.cfg), toMenu);
     }, 1800);
   });
+
+  // ------------------------------------------------------------ scuola manovre
+  const showFlightUi = (on) => { hud.show(on); cockpit.show(on); map.toggleMini(on); };
+  school = new School({
+    scene, camera, renderer, rig, terrain, sites, sky, coach, vario, input, isTouch,
+    glider: () => glider, shadow: () => gshadow, flight: () => flight,
+    ensureWing: (w) => ensureGlider(w),
+    userFov: () => menu.cfg.fov,
+    onOpenList: () => { menu.show(false); },
+    onCloseList: () => { menu.show(true); },
+    onEnter: () => {
+      st.mode = 'school'; st.paused = false; st.trial = null; st.trialDone = false;
+      menu.show(false); hideDebrief(); showPause(false); map.toggleFull(false); showFlightUi(false);
+      $('touch').classList.add('hidden'); $('labels').classList.add('hidden');
+      input.enabled = false; vario.start(); vario.setPaused(false); setSpeed(1, true);
+      coach.reset(); coach.hide();
+    },
+    onExit: () => {
+      st.trial = null; st.trialDone = false; flight.atmo = atmo;
+      $('labels').classList.remove('hidden');
+      ensureGlider(WINGS[menu.cfg.wing]);
+      toMenu();
+    },
+    startTrialFlight: (L, wing, spot, speed) => {
+      ensureGlider(wing);
+      flight.atmo = calmAtmo;
+      flight.reset(wing, { x: spot.x, y: spot.y, h: spot.z }, spot.heading);
+      flight.x = spot.x; flight.y = spot.y; flight.z = spot.z;
+      flight.incidents = 1; flight.seed = 4242;
+      st.trial = L; st.trialDone = false; st.mode = 'flight'; st.paused = false;
+      setSpeed(speed, true);
+      coach.reset(); coach.setMode(menu.cfg.coach);
+      document.querySelectorAll('.cbar .stallz').forEach((el) => { el.style.top = Math.round(wing.dyn.bStall * 100) + '%'; });
+      cockpit.reset(); rig.mode = 'dietro'; rig.yawOff = 0; rig.pitchOff = 0; rig.dist = 24; rig.snap();
+      hud.show(false); hud.ctrls.classList.remove('hidden');
+      $('touch').classList.toggle('hidden', !isTouch);
+      input.enabled = true; vario.setPaused(false);
+      return flight;
+    },
+    endTrialFlight: () => {
+      st.trial = null; st.trialDone = false; flight.atmo = atmo;
+      setSpeed(1, true); input.enabled = false; hud.ctrls.classList.add('hidden'); $('touch').classList.add('hidden');
+      st.mode = 'school'; st.paused = false; coach.hide();
+    },
+    pauseTrial: () => { st.trialDone = true; st.paused = true; vario.setPaused(true); input.enabled = false; },
+    setTrialSpeed: (k) => { st.speed = k; },
+  });
+  $('m-school').onclick = () => { vario.start(); school.openList(); };
 
   dayPanel = new DayPanel(day, {
     sites,
@@ -496,12 +555,14 @@ async function main() {
       if (st.shadowTimer <= 0) { st.shadowTimer = 1.0; renderer.shadowMap.needsUpdate = true; }
     }
     if (st.mode === 'flight' && running) {
+      if (st.trial && st.trial.trialInput) Object.assign(inp, st.trial.trialInput);
       flight.step(sdt, inp);
+      if (st.trial) school.updateTrial(flight);
       st.minutes += sdt / 60;
       st.sunTimer += sdt;
       if (st.sunTimer > 10) { st.sunTimer = 0; applyTime(); }
       st.warnTimer -= dt;
-      if (st.warnTimer < 0 && flight.state === 'flying') {
+      if (st.warnTimer < 0 && flight.state === 'flying' && !st.trial) {
         st.warnTimer = 0.5;
         const d = lines.nearestDistance(flight.x, flight.y, flight.z + 4);
         if (d < 70) { hud.toast('Attenzione: cavi elettrici vicini!', 'bad', 1400); st.warnTimer = 2.5; }
@@ -525,15 +586,20 @@ async function main() {
         glider.update(fake);
         gshadow.update(fake, terrain, sky.sunDir);
       }
+    } else if (st.mode === 'school') {
+      school.updateDemo(dt);
     } else {
       glider.update(flight);
       gshadow.update(flight, terrain, sky.sunDir);
       if (st.mode === 'landed') rig.orbitLanded(flight, st.t, dt, glider);
-      else { rig.applyLook(input.look, dt); rig.follow(flight, glider, dt); }
+      else {
+        rig.applyLook(input.look, dt);
+        if (!school.trialCamera(flight, glider, dt)) rig.follow(flight, glider, dt);
+      }
     }
     // barre dei comandi e mirini prua/rotta
-    if (st.mode === 'flight') {
-      hud.controls(flight.input || inp);
+    if (st.mode === 'flight') hud.controls(flight.input || inp);
+    if (st.mode === 'flight' && !st.trial) {
       const P = new THREE.Vector3(flight.x, flight.z + 3, -flight.y);
       const proj = (v) => {
         const c = v.clone().applyMatrix4(camera.matrixWorldInverse);
@@ -547,7 +613,7 @@ async function main() {
       const tp = P.clone().add(new THREE.Vector3(flight.vx * 25, flight.vz * 25, -flight.vy * 25));
       hud.reticles(proj(hp), proj(tp));
     } else hud.reticles(null, null);
-    wakes.update(st.mode === 'menu' ? menu.takeoff.x : flight.x, st.mode === 'menu' ? menu.takeoff.y : flight.y);
+    wakes.update(st.mode === 'menu' || st.mode === 'school' ? menu.takeoff.x : flight.x, st.mode === 'menu' || st.mode === 'school' ? menu.takeoff.y : flight.y);
 
     sky.update(dt, camera);
     sea.uniforms.uTime.value += dt;
@@ -555,11 +621,11 @@ async function main() {
     // dentro una nube: tutto bianco
     const cp = camera.position;
     const dens = atmo.cloudDensity(cp.x, -cp.z, cp.y);
-    $('cloudfog').style.opacity = String(Math.min(0.97, dens * 1.2));
+    $('cloudfog').style.opacity = st.mode === 'school' || st.trial ? '0' : String(Math.min(0.97, dens * 1.2));
     for (const s of socks) s.update(dt, atmo.surfaceWind(s.x, s.y));
     labels.update(camera, window.innerWidth, window.innerHeight);
 
-    if (st.mode !== 'menu') {
+    if (st.mode === 'flight' || st.mode === 'landed') {
       hudTimer -= dt; mapTimer -= dt;
       if (hudTimer <= 0 && flight.state !== 'idle') {
         hudTimer = 0.1;
@@ -583,7 +649,7 @@ async function main() {
         else if (flight.n > 1.6) { chip.textContent = flight.n.toFixed(1) + ' g'; chip.className = 'wingchip on warn'; }
         else chip.className = 'wingchip';
       }
-      if (mapTimer <= 0) {
+      if (mapTimer <= 0 && !st.trial) {
         mapTimer = 0.25;
         atmo.windAt(flight.x, flight.y, flight.z, wTmp);
         const wk = Math.hypot(wTmp.u, wTmp.v) * 3.6;
@@ -593,6 +659,7 @@ async function main() {
       }
     }
     renderer.render(scene, camera);
+    if (st.mode === 'school' || st.trial) school.renderPips(renderer, scene);
     requestAnimationFrame(frame);
   };
   $('loading').classList.add('hidden');
@@ -603,7 +670,7 @@ async function main() {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
   window.__sim = {
-    renderer, scene, camera, terrain, sky, rig, st, menu, startFlight, applyTime, input, prewarm, sat, obstacles, wakes, rewind, setSpeed,
+    renderer, scene, camera, terrain, sky, rig, st, menu, startFlight, applyTime, input, prewarm, sat, obstacles, wakes, rewind, setSpeed, school,
     get flight() { return flight; }, get atmo() { return atmo; }, get day() { return day; }, get dayPanel() { return dayPanel; },
   };
 }
