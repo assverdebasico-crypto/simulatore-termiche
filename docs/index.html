@@ -31,8 +31,7 @@
   </div>
   <div class="hud-tr">
     <div><b id="h-time">12:00</b> · <span id="h-sun"></span></div>
-    <div><b id="h-gs">0</b> km/h suolo · <b id="h-as">0</b> aria</div>
-    <div><b id="h-hdg">0°</b> · eff. <b id="h-glide">–</b></div>
+    <button id="h-day" class="hbtn">Giornata <kbd>G</kbd></button>
   </div>
   <div class="hud-bl">
     <div class="ctl">
@@ -42,12 +41,17 @@
     </div>
     <div class="cam" id="h-cam"></div>
   </div>
-  <div class="hud-lz">
-    <div class="lzrow"><span class="arrow" id="h-lzarrow">▲</span> atterraggio <b id="h-lz">–</b></div>
-    <div class="lzrow">efficienza che serve <b id="h-lzneed">–</b></div>
-  </div>
+</div>
+<div id="cockpit" class="hidden">
+  <canvas id="ck-rose"></canvas>
+  <div class="ck"><span class="k">vento qui</span><b id="ck-wind">–</b><span id="ck-wfrom"></span><span id="ck-gwind" class="sm"></span></div>
+  <div class="ck"><span class="k">vario medio</span><b id="ck-avg">0.0</b><span id="ck-gain">m/s su 20 s</span></div>
+  <div class="ck"><span class="k" id="ck-basek">base cumuli</span><b id="ck-base">–</b><span id="ck-dbase"></span></div>
+  <div class="ck"><span class="k">velocità al suolo</span><b id="ck-gs">–</b><span id="ck-as"></span></div>
+  <div class="ck"><span class="k"><span class="arrow" id="ck-lzarrow">▲</span> atterraggio</span><b id="ck-lz">–</b><span id="ck-need"></span></div>
 </div>
 <canvas id="minimap" class="hidden"></canvas>
+<div id="cloudfog"></div>
 <div id="map-full" class="hidden"><canvas id="map-canvas"></canvas><div class="map-hint">M o tocca per chiudere</div></div>
 
 <div id="touch" class="hidden">
@@ -84,8 +88,9 @@
     <div class="note" id="m-sun"></div>
   </section>
   <section>
-    <label>Vento <span class="hint">(per ora uniforme)</span></label>
-    <div class="row"><select id="m-wdir"></select><input type="range" id="m-wspd" min="0" max="30" step="1"><span id="m-wlbl">calmo</span></div>
+    <label>Giornata</label>
+    <div class="note daysum" id="m-daysum"></div>
+    <button id="m-day" class="sec">Imposta la giornata (vento, curva di stato, nubi…)</button>
   </section>
   <section>
     <label>Grafica</label>
@@ -95,7 +100,7 @@
   <div class="keys">
     <span><kbd>←</kbd><kbd>→</kbd> o <kbd>A</kbd><kbd>D</kbd> freni (tieni = virata più stretta)</span>
     <span><kbd>↓</kbd>/<kbd>S</kbd> entrambi · <kbd>↑</kbd>/<kbd>W</kbd> acceleratore</span>
-    <span><kbd>C</kbd> vista · <kbd>M</kbd> mappa · <kbd>P</kbd> pausa · <kbd>R</kbd> rivola · <kbd>K</kbd> suono · <kbd>T</kbd>/<kbd>Y</kbd> ora ±15'</span>
+    <span><kbd>C</kbd> vista · <kbd>M</kbd> mappa · <kbd>P</kbd> pausa · <kbd>R</kbd> rivola · <kbd>K</kbd> suono · <kbd>G</kbd> giornata · <kbd>T</kbd>/<kbd>Y</kbd> ora ±15'</span>
   </div>
   <div class="credits">Terreno: Copernicus DEM GLO-30 (© DLR, Airbus DS, ESA/UE) · Mappa: © OpenStreetMap contributors</div>
 </div>
@@ -117,6 +122,24 @@
     <button id="d-again" class="go">Rivola</button>
     <button id="d-map">Mappa e traccia</button>
     <button id="d-menu">Menu</button>
+  </div>
+</div>
+
+<div id="daypanel" class="panel center wide hidden">
+  <div class="dp-head">
+    <h2>Giornata</h2>
+    <div class="chips small" id="dp-presets"></div>
+    <button id="dp-reset" class="sec small">predefinita</button>
+    <button id="dp-close" class="go small">Fatto</button>
+  </div>
+  <div class="dp-body">
+    <div id="dp-form" class="dp-form"></div>
+    <div class="dp-side">
+      <div class="row"><span class="k">ora</span><input type="range" id="dp-hour" min="480" max="1140" step="10"><b id="dp-hourlbl"></b></div>
+      <canvas id="dp-emagram"></canvas>
+      <div id="dp-sum" class="dp-sum"></div>
+      <canvas id="dp-daychart"></canvas>
+    </div>
   </div>
 </div>
 

@@ -1,5 +1,5 @@
 // Service worker: rete prima (aggiornamenti immediati), cache come riserva per l'uso offline.
-const CACHE = 'termiche-v1';
+const CACHE = 'termiche-v2';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()

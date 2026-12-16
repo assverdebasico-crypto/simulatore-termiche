@@ -34,6 +34,16 @@ export class MapView {
     return [((x - hf.x0) / (hf.x1 - hf.x0)) * W, ((hf.y1 - y) / (hf.y1 - hf.y0)) * H];
   }
 
+  drawClouds(ctx, toScreen, clouds, pxPerM) {
+    if (!clouds) return;
+    for (const c of clouds) {
+      if (c.a < 0.08) continue;
+      const [sx, sy] = toScreen(c.x, c.y);
+      ctx.fillStyle = `rgba(255,255,255,${0.22 * c.a})`;
+      ctx.beginPath(); ctx.arc(sx, sy, Math.max(2, c.R * pxPerM), 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
   drawOverlays(ctx, toScreen, f, scale, opts = {}) {
     // linee elettriche
     ctx.lineWidth = Math.max(1, 1.4 * scale);
@@ -115,7 +125,7 @@ export class MapView {
     this.label(ctx, x + 12, y + 4, Math.round(wind.kmh) + ' km/h', '#cfe');
   }
 
-  drawMini(f, wind) {
+  drawMini(f, wind, clouds) {
     if (!this.miniOn || !this.img) return;
     const c = this.mini, dpr = window.devicePixelRatio || 1;
     const W = c.clientWidth, H = c.clientHeight;
@@ -131,12 +141,13 @@ export class MapView {
     const [ix1, iy1] = this.imgXY(cx + R, cy - R);
     ctx.fillStyle = '#123'; ctx.fillRect(0, 0, W, H);
     ctx.drawImage(this.img, ix0, iy0, ix1 - ix0, iy1 - iy0, 0, 0, W, H);
+    this.drawClouds(ctx, toScreen, clouds, s);
     this.drawOverlays(ctx, toScreen, f, 1);
     this.windArrow(ctx, 22, 22, wind);
     ctx.fillStyle = '#fff'; ctx.font = '700 11px system-ui'; ctx.fillText('N', W - 14, 15);
   }
 
-  drawFull(f, wind) {
+  drawFull(f, wind, clouds) {
     if (!this.fullOn || !this.img) return;
     const c = this.full, dpr = window.devicePixelRatio || 1;
     const W = c.clientWidth, H = c.clientHeight;
@@ -161,6 +172,7 @@ export class MapView {
       ctx.fillStyle = '#ffe9b0'; ctx.beginPath(); ctx.moveTo(sx, sy - 4); ctx.lineTo(sx + 4, sy + 3); ctx.lineTo(sx - 4, sy + 3); ctx.fill();
       this.label(ctx, sx + 6, sy + 4, p.name + ' ' + Math.round(p.ele), '#ffe9b0');
     }
+    this.drawClouds(ctx, toScreen, clouds, (iw * sc) / (this.hf.x1 - this.hf.x0));
     this.drawOverlays(ctx, toScreen, f, 1.3, { labels: true });
     ctx.restore();
     // scala

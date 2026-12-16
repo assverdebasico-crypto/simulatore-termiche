@@ -46,6 +46,8 @@ export class Flight {
     this.stats = { maxZ: this.z, minZ: this.z, dist: 0, startZ: this.z, climbGain: 0, maxVario: 0, minVario: 0 };
     this.result = null;
     this.vario = 0;
+    this.wPrev = undefined;
+    this.inCloud = 0;
     this.input = { bL: 0, bR: 0, bar: 0 };
   }
 
@@ -110,6 +112,18 @@ export class Flight {
 
     // aria
     this.atmo.airAt(this.x, this.y, this.z, this.t, this.air);
+    // portanza asimmetrica: l'ala che entra nella termica si alza e la vela viene spinta fuori
+    {
+      const fx = Math.sin(this.psi), fy = Math.cos(this.psi), rx = fy, ry = -fx;
+      const half = w.span * 0.42, zc = this.z + 1 + w.lines * 0.9;
+      const wL = this.atmo.vertical(this.x - rx * half, this.y - ry * half, zc);
+      const wR = this.atmo.vertical(this.x + rx * half, this.y + ry * half, zc);
+      this.wTipL = wL; this.wTipR = wR;
+      if (!this.stalled) this.phi += clamp((wL - wR) * 0.075, -0.35, 0.35) * dt * (w.id === 'enc' ? 1.3 : 1);
+    }
+    const dW = (this.air.w - (this.wPrev ?? this.air.w)) / dt;
+    this.wPrev = this.air.w;
+    this.pitchRate += clamp(-dW * 0.012, -0.5, 0.5);
     const vh = Math.sqrt(Math.max(0, V * V - sink * sink));
     this.vx = vh * Math.sin(this.psi) + this.air.u;
     this.vy = vh * Math.cos(this.psi) + this.air.v;
@@ -140,6 +154,9 @@ export class Flight {
       this.track.push({ x: this.x, y: this.y, z: this.z, t: this.t, vz: this.vario });
     }
 
+    this.cloudTimer = (this.cloudTimer || 0) - dt;
+    if (this.cloudTimer <= 0) { this.cloudTimer = 0.25; this.inCloud = this.atmo.cloudDensity ? this.atmo.cloudDensity(this.x, this.y, this.z + 4) : 0; }
+    this.stats.maxClimb = Math.max(this.stats.maxClimb || 0, this.vario);
     // collisioni
     if (this.powerlines) {
       const hit = this.powerlines.collide(this.x, this.y, this.z, this.psi, this.wing);

@@ -6,7 +6,7 @@ const BOTH = ['ArrowDown', 'KeyS'];
 const BAR = ['ArrowUp', 'KeyW', 'Space'];
 const ACTIONS = {
   KeyC: 'camera', KeyV: 'camera', KeyM: 'map', KeyP: 'pause', Escape: 'pause', KeyR: 'restart',
-  KeyK: 'sound', KeyL: 'labels', KeyT: 'timeFwd', KeyY: 'timeBack', KeyN: 'minimap', KeyH: 'help',
+  KeyK: 'sound', KeyL: 'labels', KeyG: 'day', KeyT: 'timeFwd', KeyY: 'timeBack', KeyN: 'minimap', KeyH: 'help',
 };
 
 export class Input {

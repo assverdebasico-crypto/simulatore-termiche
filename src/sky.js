@@ -55,6 +55,7 @@ export class SkySystem {
     this.sunDir = new THREE.Vector3(0, 1, 0);
     this.lastEnvDir = new THREE.Vector3(0, -1, 0);
     this.elevation = 45; this.azimuth = 180;
+    this.veil = 0;
 
     // campionamento del colore dell'orizzonte per la foschia
     this.fogRT = new THREE.WebGLRenderTarget(32, 16, { type: THREE.UnsignedByteType });
@@ -84,9 +85,9 @@ export class SkySystem {
     const mx = Math.max(...T);
     this.sun.color.setRGB(T[0] / mx, T[1] / mx, T[2] / mx);
     const fade = smoothstep(-1.5, 4, p.elevation);
-    this.sun.intensity = 7.2 * fade * (0.3 + 0.7 * T[1]);
+    this.sun.intensity = 7.2 * fade * (0.3 + 0.7 * T[1]) * (1 - 0.55 * this.veil);
     this.hemi.intensity = 0.04 + 0.10 * smoothstep(-6, 25, p.elevation);
-    this.scene.environmentIntensity = 0.12 + 0.36 * smoothstep(-6, 18, p.elevation);
+    this.scene.environmentIntensity = 0.15 + 0.45 * smoothstep(-6, 18, p.elevation);
     this.sun.position.copy(this.center).addScaledVector(this.sunDir, 40000);
     this.sun.target.position.copy(this.center);
     this.sun.target.updateMatrixWorld();
@@ -94,6 +95,21 @@ export class SkySystem {
     this.renderer.shadowMap.needsUpdate = true;
 
     if (this.sunDir.angleTo(this.lastEnvDir) > 0.6 * DEG || !this.envRT) this.updateEnv();
+  }
+
+  // velature d'alta quota: nel cielo e sull'intensita' del sole
+  setVeil(v, timeSec) {
+    const changed = Math.abs(v - this.veil) > 0.02;
+    this.veil = v;
+    for (const sk of [this.sky, this.envSky]) {
+      const u = sk.material.uniforms;
+      u.cloudCoverage.value = v > 0.02 ? 0.25 + 0.6 * v : 0;
+      u.cloudDensity.value = 0.18 + 0.45 * v;
+      u.cloudElevation.value = 0.15;
+      u.cloudScale.value = 0.00012;
+      u.time.value = timeSec;
+    }
+    return changed;
   }
 
   updateEnv() {

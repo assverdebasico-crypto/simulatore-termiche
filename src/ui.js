@@ -10,7 +10,6 @@ const LAUNCHES = {
   gallodoro: [{ label: 'E', hd: 100 }, { label: 'NE', hd: 70 }, { label: 'SE', hd: 130 }],
   veneretta: [{ label: 'E', hd: 85 }, { label: 'NE', hd: 62 }, { label: 'SO', hd: 220 }],
 };
-const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
 
 function chips(container, items, value, onPick) {
   container.innerHTML = '';
@@ -52,19 +51,18 @@ export class Menu {
     };
     try {
       const saved = JSON.parse(localStorage.getItem('termiche.cfg') || 'null');
-      if (saved) Object.assign(this.cfg, saved, { date: this.cfg.date, quality });
+      if (saved) Object.assign(this.cfg, saved, { quality });
     } catch { /* ignore */ }
     this.buildTakeoffs();
     this.buildWing();
     this.buildTime();
-    this.buildWind();
     chips($('m-q'), ['alta', 'media', 'bassa'].map((q) => ({ value: q, html: q })), quality, (q) => onQuality(q));
     $('m-go').onclick = () => { this.save(); onStart(this.cfg); };
   }
 
   save() {
-    const { takeoff, launch, wing, minutes, windFrom, windKmh } = this.cfg;
-    localStorage.setItem('termiche.cfg', JSON.stringify({ takeoff, launch, wing, minutes, windFrom, windKmh }));
+    const { takeoff, launch, wing, minutes, date } = this.cfg;
+    localStorage.setItem('termiche.cfg', JSON.stringify({ takeoff, launch, wing, minutes, date }));
   }
 
   get takeoff() { return this.sites.takeoffs.find((t) => t.id === this.cfg.takeoff); }
@@ -115,18 +113,7 @@ export class Menu {
     this.refreshTime = refresh;
   }
 
-  buildWind() {
-    const sel = $('m-wdir'), sp = $('m-wspd');
-    sel.innerHTML = DIRS.map((d, i) => `<option value="${i * 45}">${d}</option>`).join('');
-    sel.value = String(this.cfg.windFrom);
-    sp.value = String(this.cfg.windKmh);
-    const show = () => {
-      $('m-wlbl').textContent = this.cfg.windKmh < 1 ? 'calmo' : `${this.cfg.windKmh} km/h da ${DIRS[Math.round(this.cfg.windFrom / 45) % 8]}`;
-    };
-    sel.onchange = () => { this.cfg.windFrom = Number(sel.value); show(); this.onChange('wind'); };
-    sp.oninput = () => { this.cfg.windKmh = Number(sp.value); show(); this.onChange('wind'); };
-    show();
-  }
+  setDaySummary(html) { $('m-daysum').innerHTML = html; }
 
   show(on) { $('menu').classList.toggle('hidden', !on); }
 }

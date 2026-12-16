@@ -1,25 +1,29 @@
 // Simulatore di volo in termica — Letojanni, Gallodoro, Monte Veneretta.
-// Tappa 1: terreno reale, sole reale, vela che plana dai due decolli.
+// Tappa 2: termiche, cumuli, brezza, giornata impostabile, cockpit.
 import * as THREE from 'three';
 import { loadTerrain, buildNearMesh, buildFarMesh, makeDetailTexture, makeDepthTexture, loadTexture } from './terrain.js';
 import { SkySystem } from './sky.js';
 import { createSea } from './sea.js';
 import { PowerLines } from './powerlines.js';
 import { Atmosphere } from './atmosphere.js';
+import { Day, DEFAULT_DAY, seaTempFor, flyability } from './day.js';
 import { Flight } from './flight.js';
 import { GliderMesh, GliderShadow } from './glidermesh.js';
 import { CameraRig, MODE_LABEL } from './camera.js';
 import { Input } from './input.js';
 import { VarioAudio } from './vario.js';
 import { Hud } from './hud.js';
+import { Cockpit } from './cockpit.js';
 import { MapView } from './map.js';
+import { CloudRenderer } from './clouds.js';
+import { DayPanel } from './daypanel.js';
 import { WindSock, makeTarget, PlaceLabels } from './props.js';
 import { Menu, showPause, showDebrief, hideDebrief } from './ui.js';
 import { WINGS } from './wings.js';
-import { localToUTC, seasonParams, dayOfYear } from './sun.js';
-import { compass } from './util.js';
+import { localToUTC, seasonParams, dayOfYear, sunPosition } from './sun.js';
+import { compass, hhmm, DEG } from './util.js';
 
-const VERSION = 'tappa 1 · v1.0';
+const VERSION = 'tappa 2 · v2.0';
 const QUALITY = {
   alta: { stride: 1, tex: '4k', shadow: 4096, pr: 2 },
   media: { stride: 1, tex: '2k', shadow: 2048, pr: 1.5 },
@@ -47,6 +51,12 @@ function hasClipControl() {
 
 function loadImage(url) {
   return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+}
+
+function loadDay(doy) {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('termiche.day') || 'null'); } catch { /* niente */ }
+  return new Day({ ...DEFAULT_DAY, tsea: seaTempFor(doy), ...(saved || {}) });
 }
 
 async function main() {
@@ -77,7 +87,7 @@ async function main() {
   // ------------------------------------------------------------ dati
   const BASE = 'data/';
   let done = 0;
-  const tick = () => setProgress(Math.min(0.95, ++done / 8));
+  const tick = () => setProgress(Math.min(0.9, ++done / 8));
   setProgress(0.02, 'Carico il modello del terreno…');
   const [terrain, sites, features] = await Promise.all([
     loadTerrain(BASE, tick),
@@ -93,7 +103,7 @@ async function main() {
     loadImage(BASE + meta.near.map),
   ]);
   tick(); tick();
-  setProgress(0.96, 'Costruisco la scena…');
+  setProgress(0.92, 'Costruisco la scena e la giornata…');
   await new Promise((r) => setTimeout(r, 20));
 
   // ------------------------------------------------------------ scena
@@ -112,8 +122,7 @@ async function main() {
   });
   const lines = new PowerLines(terrain, features);
   scene.add(lines.group);
-  const atmo = new Atmosphere(terrain);
-  const flight = new Flight(terrain, atmo, sites, lines);
+  const cloudsR = new CloudRenderer(scene);
 
   const lz = sites.landings[0];
   const socks = [new WindSock(lz.x + 30, lz.y + 18, terrain), ...sites.takeoffs.map((t) => new WindSock(t.x - 14, t.y + 12, terrain))];
@@ -135,10 +144,19 @@ async function main() {
   const input = new Input();
   const vario = new VarioAudio();
   const hud = new Hud();
+  const cockpit = new Cockpit();
   const map = new MapView(mapImg, terrain, sites, features);
 
-  // ------------------------------------------------------------ tempo e sole
-  const st = { mode: 'menu', paused: false, date: '', minutes: 750, t: 0, sunTimer: 0, warnTimer: 0, landedAt: 0, fps: 60 };
+  // ------------------------------------------------------------ stato, tempo, giornata
+  const st = { mode: 'menu', paused: false, date: '', minutes: 750, t: 0, sunTimer: 0, warnTimer: 0, shadowTimer: 0, fps: 60, panelPaused: false };
+  let day = null, atmo = null, flight = null, menu = null, dayPanel = null;
+
+  const sunAtFor = (date) => (m) => {
+    const p = sunPosition(localToUTC(date, m), sites.origin.lat, sites.origin.lon);
+    const el = p.elevation * DEG, az = p.azimuth * DEG;
+    return { sun: [Math.sin(az) * Math.cos(el), Math.cos(az) * Math.cos(el), Math.sin(el)], elev: p.elevation };
+  };
+
   const applyTime = () => {
     const utc = localToUTC(st.date, st.minutes);
     sky.setTime(utc);
@@ -146,17 +164,42 @@ async function main() {
     const sp = seasonParams(doy);
     shared.uDryness.value = sp.dryness;
     shared.uSnowLine.value = sp.snowLine;
-    sky.setVisibility((60 + 22 * Math.cos((2 * Math.PI * (doy - 20)) / 365)) * 1000);
+    // visibilita': piu' limpida d'inverno, foschia con l'umidita'
+    const vis = (60 + 22 * Math.cos((2 * Math.PI * (doy - 20)) / 365)) * 1000 * (1.15 - 0.03 * Math.max(0, day.tdAt(st.minutes) - 8));
+    sky.setVisibility(Math.max(15000, vis));
+    if (sky.setVeil(day.veilAt(st.minutes), st.t)) sky.setTime(utc);
+    const s = sky.sunDir;
+    atmo.setTime(st.minutes, [s.x, -s.z, s.y], sky.elevation, doy, sp.dryness);
   };
 
-  const applyWind = (cfg) => {
-    atmo.setWind(cfg.windFrom, cfg.windKmh);
+  const refreshDaySummary = () => {
+    const d = day.diag(st.minutes, sky.elevation);
+    const br = day.breeze(st.minutes, dayOfYear(st.date));
+    const fy = flyability(d, day, br.k * br.max * 3.6);
+    const base = d.cu ? `base ${Math.round(d.lcl)} m` : d.zi > 150 ? `plafond ${Math.round(d.zi)} m` : 'nessun plafond';
+    menu.setDaySummary(`<b>${fy.verdict}</b> alle ${hhmm(st.minutes)}: ${d.sky}, ${base}, ${fy.term}.`);
   };
+
+  const prewarm = () => {
+    applyTime();
+    atmo.prewarm(st.minutes, sunAtFor(st.date), 35);
+    applyTime();
+    renderer.shadowMap.needsUpdate = true;
+    refreshDaySummary();
+  };
+
+  const sunInfo = () => `sole ${sky.elevation.toFixed(0)}° ${compass(sky.azimuth)}`;
 
   const onMenuChange = (what) => {
     const c = menu.cfg;
-    if (what === 'time') { st.date = c.date; st.minutes = c.minutes; applyTime(); }
-    if (what === 'wind') applyWind(c);
+    if (what === 'time') {
+      const dateChanged = st.date !== c.date;
+      st.date = c.date; st.minutes = c.minutes;
+      if (dateChanged) day.set({ tsea: seaTempFor(dayOfYear(c.date)) });
+      applyTime();
+      clearTimeout(st.prewarmT);
+      st.prewarmT = setTimeout(prewarm, 350);
+    }
     if (what === 'wing') ensureGlider(WINGS[c.wing]);
     if (what === 'takeoff') rig.snap();
   };
@@ -170,17 +213,18 @@ async function main() {
   const startFlight = (cfg) => {
     vario.start();
     st.date = cfg.date; st.minutes = cfg.minutes;
-    applyTime();
-    applyWind(cfg);
+    prewarm();
     const wing = WINGS[cfg.wing];
     ensureGlider(wing);
     flight.reset(wing, menu.takeoff, menu.heading);
+    cockpit.reset();
     rig.mode = 'dietro'; rig.yawOff = 0; rig.pitchOff = 0; rig.snap();
     menu.show(false);
     hideDebrief();
     showPause(false);
     map.toggleFull(false);
     hud.show(true);
+    cockpit.show(true);
     map.toggleMini(true);
     $('touch').classList.toggle('hidden', !isTouch);
     st.mode = 'flight'; st.paused = false; st.t = 0;
@@ -197,12 +241,13 @@ async function main() {
   const toMenu = () => {
     st.mode = 'menu'; st.paused = false;
     hideDebrief(); showPause(false); map.toggleFull(false);
-    hud.show(false); map.toggleMini(false);
+    hud.show(false); cockpit.show(false); map.toggleMini(false);
     $('touch').classList.add('hidden');
     vario.setPaused(true);
     menu.show(true);
     rig.snap();
     st.date = menu.cfg.date; st.minutes = menu.cfg.minutes; applyTime();
+    refreshDaySummary();
   };
 
   const setPause = (p) => {
@@ -212,28 +257,20 @@ async function main() {
     vario.setPaused(p);
   };
 
-  flight.on('stall', () => hud.toast('STALLO! Alza le mani', 'bad', 2500));
-  flight.on('stallExit', () => hud.toast('Uscita dallo stallo: attento all\'abbattuta', 'warn', 2200));
-  flight.on('landed', (r) => {
-    st.mode = 'landed';
-    st.landedAt = performance.now();
-    vario.setPaused(true);
-    input.enabled = false;
-    hud.toast(r.verdict, r.grade === 'top' ? 'good' : r.grade === 'ok' ? 'info' : r.grade === 'warn' ? 'warn' : 'bad', 3500);
-    setTimeout(() => {
-      if (st.mode !== 'landed') return;
-      showDebrief(flight, terrain, menu.cfg, () => startFlight(menu.cfg), toMenu);
-    }, 1800);
-  });
-
   // ------------------------------------------------------------ comandi
+  const openDay = () => {
+    if (st.mode === 'flight' && !st.paused) { st.paused = true; st.panelPaused = true; vario.setPaused(true); }
+    dayPanel.open();
+  };
   input.on('camera', () => { if (st.mode === 'flight') hud.toast(MODE_LABEL[rig.cycle()], 'info', 1200); });
   input.on('map', () => { if (st.mode !== 'menu') map.toggleFull(); });
   input.on('minimap', () => { if (st.mode !== 'menu') map.toggleMini(); });
   input.on('pause', () => {
+    if (dayPanel.isOpen()) { dayPanel.close(); return; }
     if (map.fullOn) { map.toggleFull(false); return; }
     if (st.mode === 'flight') setPause(!st.paused);
   });
+  input.on('day', () => { if (dayPanel.isOpen()) dayPanel.close(); else openDay(); });
   input.on('restart', () => { if (st.mode !== 'menu') startFlight(menu.cfg); });
   input.on('sound', () => { vario.setEnabled(!vario.enabled); hud.toast(vario.enabled ? 'vario sonoro acceso' : 'vario sonoro spento', 'info', 1200); });
   input.on('labels', () => hud.toast(labels.toggle() ? 'nomi dei paesi visibili' : 'nomi dei paesi nascosti', 'info', 1200));
@@ -241,7 +278,11 @@ async function main() {
     st.minutes = Math.min(1439, Math.max(0, st.minutes + m));
     if (st.mode === 'menu') { menu.cfg.minutes = st.minutes; menu.refreshTime(false); }
     applyTime();
-    hud.toast('ora ' + String(Math.floor(st.minutes / 60)).padStart(2, '0') + ':' + String(Math.round(st.minutes % 60)).padStart(2, '0'), 'info', 1000);
+    // la giornata si porta all'ora nuova: termiche e nubi si riassestano
+    atmo.prewarm(st.minutes, sunAtFor(st.date), 12);
+    applyTime();
+    refreshDaySummary();
+    hud.toast('ora ' + hhmm(st.minutes), 'info', 1000);
   };
   input.on('timeFwd', () => shiftTime(15));
   input.on('timeBack', () => shiftTime(-15));
@@ -251,17 +292,49 @@ async function main() {
   $('t-pause').onclick = () => setPause(!st.paused);
   $('t-cam').onclick = () => hud.toast(MODE_LABEL[rig.cycle()], 'info', 1200);
   $('t-map').onclick = () => map.toggleFull();
+  $('h-day').onclick = () => openDay();
+  $('m-day').onclick = () => openDay();
   $('map-full').onclick = () => map.toggleFull(false);
   $('p-resume').onclick = () => setPause(false);
   $('p-restart').onclick = () => startFlight(menu.cfg);
   $('p-menu').onclick = toMenu;
   $('d-map').onclick = () => map.toggleFull(true);
 
-  const menu = new Menu(sites, sites.origin, qName, onMenuChange, startFlight, setQuality);
+  menu = new Menu(sites, sites.origin, qName, onMenuChange, startFlight, setQuality);
   st.date = menu.cfg.date; st.minutes = menu.cfg.minutes;
-  applyTime();
-  applyWind(menu.cfg);
+  day = loadDay(dayOfYear(st.date));
+  atmo = new Atmosphere(terrain, day);
+  flight = new Flight(terrain, atmo, sites, lines);
+
+  flight.on('stall', () => hud.toast('STALLO! Alza le mani', 'bad', 2500));
+  flight.on('stallExit', () => hud.toast('Uscita dallo stallo: attento all\'abbattuta', 'warn', 2200));
+  flight.on('landed', (r) => {
+    st.mode = 'landed';
+    vario.setPaused(true);
+    input.enabled = false;
+    hud.toast(r.verdict, r.grade === 'top' ? 'good' : r.grade === 'ok' ? 'info' : r.grade === 'warn' ? 'warn' : 'bad', 3500);
+    setTimeout(() => {
+      if (st.mode !== 'landed') return;
+      showDebrief(flight, terrain, menu.cfg, () => startFlight(menu.cfg), toMenu);
+    }, 1800);
+  });
+
+  dayPanel = new DayPanel(day, {
+    sites,
+    minutes: () => st.minutes,
+    doy: () => dayOfYear(st.date),
+    sunElev: (m) => sunAtFor(st.date)(m).elev,
+    onApply: () => { atmo.refreshDiag(); applyTime(); },
+    onClose: (dirty) => {
+      try { localStorage.setItem('termiche.day', JSON.stringify(day.p)); } catch { /* niente */ }
+      if (dirty) prewarm();
+      refreshDaySummary();
+      if (st.panelPaused) { st.panelPaused = false; st.paused = false; vario.setPaused(false); }
+    },
+  });
+
   ensureGlider(WINGS[menu.cfg.wing]);
+  prewarm();
 
   window.addEventListener('resize', () => {
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -272,15 +345,22 @@ async function main() {
   // ------------------------------------------------------------ ciclo principale
   renderer.shadowMap.needsUpdate = true;
   let last = performance.now(), hudTimer = 0, mapTimer = 0, fpsAcc = 0, fpsN = 0;
+  const wTmp = { u: 0, v: 0 };
   const frame = (now) => {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     fpsAcc += dt; fpsN++;
     if (fpsAcc > 1) { st.fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
     const inp = input.update(dt);
-    st.t += dt;
+    const running = !(st.mode === 'flight' && st.paused) && !dayPanel.isOpen();
+    if (running) st.t += dt;
 
-    if (st.mode === 'flight' && !st.paused) {
+    if (running) {
+      atmo.update(dt);
+      st.shadowTimer -= dt;
+      if (st.shadowTimer <= 0) { st.shadowTimer = 1.0; renderer.shadowMap.needsUpdate = true; }
+    }
+    if (st.mode === 'flight' && running) {
       flight.step(dt, inp);
       st.minutes += dt / 60;
       st.sunTimer += dt;
@@ -290,6 +370,8 @@ async function main() {
         st.warnTimer = 0.5;
         const d = lines.nearestDistance(flight.x, flight.y, flight.z + 4);
         if (d < 70) { hud.toast('Attenzione: cavi elettrici vicini!', 'bad', 1400); st.warnTimer = 2.5; }
+        else if (flight.inCloud > 0.3) { hud.toast('Sei dentro la nube: esci subito', 'bad', 1500); st.warnTimer = 2.5; }
+        else if (flight.air.suck > 0.5 && atmo.diag.cu && flight.z > atmo.diag.lcl - 250) { hud.toast('Risucchio sotto la base: allontanati dalla nube', 'warn', 1500); st.warnTimer = 4; }
       }
     }
 
@@ -299,10 +381,10 @@ async function main() {
       if (glider) {
         glider.setPov(false);
         glider.root.visible = true;
-        const hd = menu.heading * Math.PI / 180;
+        const hd = menu.heading * DEG;
         const fake = { x: to.x + Math.sin(hd) * 60, y: to.y + Math.cos(hd) * 60, z: to.h + 25, psi: hd, phi: 0.25 * Math.sin(st.t * 0.4), pitch: 0, input: { bL: 0, bR: 0, bar: 0 } };
         glider.update(fake);
-        gshadow.update({ ...fake, phi: fake.phi }, terrain, sky.sunDir);
+        gshadow.update(fake, terrain, sky.sunDir);
       }
     } else {
       glider.update(flight);
@@ -313,22 +395,30 @@ async function main() {
 
     sky.update(dt, camera);
     sea.uniforms.uTime.value += dt;
+    cloudsR.update(atmo.field.clouds, camera, sky, scene);
+    // dentro una nube: tutto bianco
+    const cp = camera.position;
+    const dens = atmo.cloudDensity(cp.x, -cp.z, cp.y);
+    $('cloudfog').style.opacity = String(Math.min(0.97, dens * 1.2));
     for (const s of socks) s.update(dt, atmo.surfaceWind(s.x, s.y));
     labels.update(camera, window.innerWidth, window.innerHeight);
 
     if (st.mode !== 'menu') {
       hudTimer -= dt; mapTimer -= dt;
-      const wInfo = { from: atmo.windFrom, kmh: atmo.windKmh };
       if (hudTimer <= 0 && flight.state !== 'idle') {
         hudTimer = 0.1;
-        hud.update(flight, flight.navInfo(), st.minutes, `sole ${sky.elevation.toFixed(0)}° ${compass(sky.azimuth)}`,
-          `${MODE_LABEL[rig.mode]} · ${Math.round(st.fps)} fps`);
+        hud.update(flight, flight.navInfo(), st.minutes, sunInfo(), `${MODE_LABEL[rig.mode]} · ${Math.round(st.fps)} fps`);
+        atmo.windAt(flight.x, flight.y, flight.z, wTmp);
+        cockpit.update(flight, wTmp, atmo.surfaceWind(lz.x, lz.y), atmo.diag, flight.navInfo(), st.t);
         vario.setRate(flight.state === 'flying' ? flight.vario : 0);
       }
       if (mapTimer <= 0) {
-        mapTimer = 0.2;
-        map.drawMini(flight, wInfo);
-        map.drawFull(flight, wInfo);
+        mapTimer = 0.25;
+        atmo.windAt(flight.x, flight.y, flight.z, wTmp);
+        const wk = Math.hypot(wTmp.u, wTmp.v) * 3.6;
+        const wInfo = { from: (Math.atan2(-wTmp.u, -wTmp.v) / DEG + 360) % 360, kmh: wk };
+        map.drawMini(flight, wInfo, atmo.field.clouds);
+        map.drawFull(flight, wInfo, atmo.field.clouds);
       }
     }
     renderer.render(scene, camera);
@@ -338,10 +428,13 @@ async function main() {
   menu.show(true);
   requestAnimationFrame(frame);
 
-  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  if ('serviceWorker' in navigator && location.protocol === 'https:' && location.hostname.endsWith('github.io')) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
-  window.__sim = { renderer, scene, camera, flight, terrain, sky, rig, st, menu, startFlight, applyTime, input };
+  window.__sim = {
+    renderer, scene, camera, terrain, sky, rig, st, menu, startFlight, applyTime, input, prewarm,
+    get flight() { return flight; }, get atmo() { return atmo; }, get day() { return day; }, get dayPanel() { return dayPanel; },
+  };
 }
 
 main().catch((e) => {
