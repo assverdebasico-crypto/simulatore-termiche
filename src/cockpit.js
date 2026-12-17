@@ -1,20 +1,24 @@
-// Cockpit in basso al centro: vento (direzione e intensita', in volo e al suolo), vario medio,
-// distanza dalla base, velocita' ed efficienza, atterraggio.
+// Strumento di volo a cristalli liquidi, in basso al centro: vario con media e guadagno, assistente
+// termica (gli ultimi 45 s attorno al pilota, con prua in alto, punti pieni dove si saliva, vento e
+// direzione dell'atterraggio), quota, suolo, velocita', efficienza, base; in fondo la riga di stato.
 import { compass, fmt, fmtSigned } from './util.js';
 
 const $ = (id) => document.getElementById(id);
+const INK = '#121611';
+const HIST = 45;
 
 export class Cockpit {
   constructor() {
-    this.el = $('cockpit');
-    this.rose = $('ck-rose');
+    this.ta = $('ck-ta');
     this.hist = [];
+    this.trk = [];
     this.gainStart = null;
+    this.trkT = -1;
   }
 
-  show(on) { this.el.classList.toggle('hidden', !on); }
+  show() { /* lo strumento fa parte dell'HUD */ }
 
-  reset() { this.hist = []; this.gainStart = null; }
+  reset() { this.hist = []; this.trk = []; this.gainStart = null; this.trkT = -1; }
 
   // da chiamare ad ogni aggiornamento HUD (circa 10 Hz)
   update(f, wind, ground, diag, nav, t) {
@@ -27,94 +31,111 @@ export class Cockpit {
     if (avg > 0.25 && this.gainStart === null) this.gainStart = f.z;
     if (avg < -0.4) this.gainStart = null;
     const gain = this.gainStart === null ? 0 : f.z - this.gainStart;
+    $('ck-avg').textContent = 'media ' + fmtSigned(avg, 1);
+    $('ck-gain').textContent = gain > 5 ? 'guadagno +' + fmt(gain, 0) + ' m' : '';
 
+    // traccia per l'assistente termica
+    if (t < this.trkT) this.trk = [];
+    const lp = this.trk[this.trk.length - 1];
+    if (lp && Math.hypot(f.x - lp.x, f.y - lp.y) > 200 + 60 * Math.max(0, t - lp.t)) this.trk = [];   // salto (riavvolgi, scuola)
+    if (t - this.trkT >= 0.5) {
+      this.trkT = t;
+      this.trk.push({ x: f.x, y: f.y, w: f.vario, t });
+      while (this.trk.length && t - this.trk[0].t > HIST) this.trk.shift();
+    }
+
+    // dati
+    const gs = Math.hypot(f.vx, f.vy) * 3.6;
+    $('ck-gs').textContent = fmt(gs, 0);
+    const gl = f.vz < -0.05 ? gs / 3.6 / -f.vz : Infinity;
+    $('ck-eff').textContent = Number.isFinite(gl) && gl < 99 ? gl.toFixed(1) : '∞';
+    const need = $('ck-need');
+    const nv = Number.isFinite(nav.need) && nav.need < 99 ? nav.need : null;
+    need.textContent = nv === null ? '' : 'serve ' + nv.toFixed(1);
+    need.className = nv !== null && nv > Math.max(4, (Number.isFinite(gl) ? gl : 9) * 0.85) ? 'warn' : '';
+    const ref = diag.cu ? diag.lcl : diag.zi;
+    $('ck-basek').textContent = diag.cu ? 'base' : 'plafond';
+    $('ck-base').textContent = ref > 150 ? fmt(ref, 0) : '–';
+    $('ck-dbase').textContent = ref > 150 ? (f.z > ref ? '+' + fmt(f.z - ref, 0) : '−' + fmt(ref - f.z, 0)) : '';
+
+    // riga di stato: vento, atterraggio, aria
     const wk = Math.hypot(wind.u, wind.v) * 3.6;
     const from = (Math.atan2(-wind.u, -wind.v) * 180 / Math.PI + 360) % 360;
     const gk = Math.hypot(ground.u, ground.v) * 3.6;
     const gfrom = (Math.atan2(-ground.u, -ground.v) * 180 / Math.PI + 360) % 360;
-    $('ck-wind').textContent = wk < 1 ? 'calma' : fmt(wk, 0) + ' km/h';
-    $('ck-wfrom').textContent = wk < 1 ? '' : 'da ' + compass(from) + ' · ' + fmt(from, 0) + '°';
-    $('ck-gwind').textContent = 'al campo ' + (gk < 1 ? 'calma' : fmt(gk, 0) + ' da ' + compass(gfrom));
-    const av = $('ck-avg');
-    av.textContent = fmtSigned(avg, 1);
-    av.className = avg > 0.2 ? 'up' : avg < -1.8 ? 'down' : '';
-    $('ck-gain').textContent = gain > 5 ? 'guadagno +' + fmt(gain, 0) + ' m' : 'm/s su 20 s';
-    if (diag.cu) {
-      $('ck-basek').textContent = 'base cumuli';
-      $('ck-base').textContent = fmt(diag.lcl, 0) + ' m';
-    } else {
-      $('ck-basek').textContent = 'plafond termico';
-      $('ck-base').textContent = diag.zi > 150 ? fmt(diag.zi, 0) + ' m' : '–';
-    }
-    const ref = diag.cu ? diag.lcl : diag.zi;
-    $('ck-dbase').textContent = ref > 150 ? (f.z > ref ? 'sopra di ' + fmt(f.z - ref, 0) + ' m' : 'mancano ' + fmt(ref - f.z, 0) + ' m') : 'nessuna termica';
-    const gs = Math.hypot(f.vx, f.vy) * 3.6;
-    $('ck-gs').textContent = fmt(gs, 0) + ' km/h';
-    const gl = f.vz < -0.05 ? gs / 3.6 / -f.vz : Infinity;
-    $('ck-as').textContent = 'aria ' + fmt(f.V * 3.6, 0) + ' · eff ' + (Number.isFinite(gl) && gl < 99 ? gl.toFixed(1) : '∞');
-    $('ck-lz').textContent = nav.d >= 1000 ? (nav.d / 1000).toFixed(1) + ' km' : fmt(nav.d, 0) + ' m';
-    const need = $('ck-need');
-    need.textContent = 'serve ' + (Number.isFinite(nav.need) && nav.need < 99 ? nav.need.toFixed(1) : '–');
-    need.className = nav.need > Math.max(4, (Number.isFinite(gl) ? gl : 9) * 0.85) ? 'warn' : '';
-    const hd = (f.psi * 180 / Math.PI + 360) % 360;
-    $('ck-lzarrow').style.transform = `rotate(${nav.bearing - hd}deg)`;
-    this.drawRose(hd, wind, wk, ground, gk);
-    // turbolenza (deviazione standard delle raffiche, media sugli ultimi secondi)
+    $('ck-wind').textContent = (wk < 1 ? 'vento calmo' : `vento ${fmt(wk, 0)} da ${compass(from)}`)
+      + ` · campo ${gk < 1 ? 'calmo' : fmt(gk, 0) + ' ' + compass(gfrom)}`;
+    $('ck-lz').textContent = 'atterr. ' + (nav.d >= 1000 ? (nav.d / 1000).toFixed(1) + ' km' : fmt(nav.d, 0) + ' m');
     const tu = f.air.turb || 0;
     this.turbAvg = (this.turbAvg || 0) + (tu - (this.turbAvg || 0)) * 0.12;
     const T = this.turbAvg;
     const lvl = T < 0.35 ? 0 : T < 0.8 ? 1 : T < 1.5 ? 2 : 3;
-    const tb = $('ck-turb');
-    tb.textContent = ['calma', 'leggera', 'turbolenta', 'molto turbol.'][lvl];
-    tb.className = lvl ? 't' + lvl : '';
     const src = f.air.wakeKind === 2 ? 'scia di edifici' : f.air.wakeKind === 1 ? 'scia di alberi' : f.air.wakeKind === 3 ? 'scia del paese'
-      : (f.air.rotor || 0) > 0.5 ? 'rotore sottovento' : lvl ? 'raffiche' : 'aria liscia';
-    $('ck-turbw').textContent = src;
+      : (f.air.rotor || 0) > 0.5 ? 'rotore' : '';
+    $('ck-turb').textContent = (lvl ? ['', 'aria mossa', 'turbolenza', 'turbolenza forte'][lvl] : 'aria liscia') + (src && lvl ? ' · ' + src : '');
+
+    const hd = f.psi;
+    this.drawTA(f, hd, wind, wk, nav);
   }
 
-  drawRose(hd, wind, wk, ground, gk) {
-    const c = this.rose, dpr = window.devicePixelRatio || 1;
-    const S = c.clientWidth || 88;
+  // assistente termica: tutto ruotato con la prua in alto
+  drawTA(f, hd, wind, wk, nav) {
+    const c = this.ta, dpr = Math.min(2, window.devicePixelRatio || 1);
+    const S = c.clientWidth || 118;
     if (c.width !== Math.round(S * dpr)) { c.width = Math.round(S * dpr); c.height = Math.round(S * dpr); }
     const ctx = c.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, S, S);
-    const R = S / 2 - 4, cx = S / 2, cy = S / 2;
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1;
+    const R = S / 2 - 2, cx = S / 2, cy = S / 2;
+    ctx.strokeStyle = INK; ctx.fillStyle = INK; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
-    // rosa ruotata: in alto c'e' la prua
-    const rot = -hd * Math.PI / 180;
-    ctx.font = '700 10px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    [['N', 0], ['E', 90], ['S', 180], ['O', 270]].forEach(([l, a]) => {
-      const r = (a * Math.PI) / 180 + rot;
-      ctx.fillStyle = l === 'N' ? '#ffd25a' : 'rgba(255,255,255,0.7)';
-      ctx.fillText(l, cx + Math.sin(r) * (R - 9), cy - Math.cos(r) * (R - 9));
-    });
-    for (let a = 0; a < 360; a += 30) {
-      const r = (a * Math.PI) / 180 + rot;
-      ctx.beginPath();
-      ctx.moveTo(cx + Math.sin(r) * R, cy - Math.cos(r) * R);
-      ctx.lineTo(cx + Math.sin(r) * (R - 4), cy - Math.cos(r) * (R - 4));
-      ctx.stroke();
+    ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
+    ctx.beginPath(); ctx.arc(cx, cy, R * 0.5, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    const c0 = Math.cos(hd), s0 = Math.sin(hd);
+    // da mondo (x est, y nord) a schermo con la prua in alto
+    const toS = (dx, dy, k) => [cx + (dx * c0 - dy * s0) * k, cy - (dx * s0 + dy * c0) * k];
+    // scala: la traccia deve stare nel cerchio (almeno 120 m di raggio)
+    let m = 120;
+    for (const p of this.trk) m = Math.max(m, Math.hypot(p.x - f.x, p.y - f.y));
+    const k = (R - 6) / Math.min(m, 900);
+    // traccia: puntini dove si scendeva, pallini pieni dove si saliva (piu' grandi se si saliva di piu')
+    for (const p of this.trk) {
+      const [x, y] = toS(p.x - f.x, p.y - f.y, k);
+      if (Math.hypot(x - cx, y - cy) > R - 3) continue;
+      if (p.w > 0.2) { ctx.beginPath(); ctx.arc(x, y, Math.min(5, 1.6 + p.w * 0.9), 0, Math.PI * 2); ctx.fill(); }
+      else { ctx.fillRect(x - 0.7, y - 0.7, 1.4, 1.4); }
     }
-    // freccia del vento (verso cui va l'aria), lunga in proporzione all'intensita'
-    const arrow = (w, k, color, width) => {
-      if (k < 1) return;
-      const to = Math.atan2(w.u, w.v) + rot;
-      const L = Math.min(R - 12, 8 + k * 0.9);
+    // pilota al centro
+    ctx.beginPath(); ctx.moveTo(cx, cy - 7); ctx.lineTo(cx + 5, cy + 5); ctx.lineTo(cx, cy + 2); ctx.lineTo(cx - 5, cy + 5); ctx.closePath(); ctx.fill();
+    // nord sul bordo
+    const nAng = -hd;
+    ctx.font = '800 10px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const nx = cx + Math.sin(nAng) * (R - 7), ny = cy - Math.cos(nAng) * (R - 7);
+    ctx.fillStyle = '#d5dacd'; ctx.beginPath(); ctx.arc(nx, ny, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = INK; ctx.fillText('N', nx, ny + 0.5);
+    // atterraggio: triangolo pieno sul bordo
+    const la = (nav.bearing * Math.PI / 180) - hd;
+    const lx = cx + Math.sin(la) * R, ly = cy - Math.cos(la) * R;
+    ctx.save(); ctx.translate(lx, ly); ctx.rotate(la);
+    ctx.beginPath(); ctx.moveTo(0, -1); ctx.lineTo(6, 9); ctx.lineTo(-6, 9); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    // vento: freccia verso cui va l'aria, piu' lunga se piu' forte
+    if (wk >= 1) {
+      const to = Math.atan2(wind.u, wind.v) - hd;
+      const L = Math.min(R * 0.42, 6 + wk * 0.7);
       const dx = Math.sin(to), dy = -Math.cos(to);
-      ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = width;
-      ctx.beginPath(); ctx.moveTo(cx - dx * L, cy - dy * L); ctx.lineTo(cx + dx * L, cy + dy * L); ctx.stroke();
+      const bx = cx + dx * R * 0.55, by = cy + dy * R * 0.55;   // sul cerchio interno, fuori dal centro
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(bx - dx * L, by - dy * L); ctx.lineTo(bx + dx * L * 0.4, by + dy * L * 0.4); ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(cx + dx * (L + 5), cy + dy * (L + 5));
-      ctx.lineTo(cx + dx * L - dy * 5, cy + dy * L + dx * 5);
-      ctx.lineTo(cx + dx * L + dy * 5, cy + dy * L - dx * 5);
+      ctx.moveTo(bx + dx * (L * 0.4 + 6), by + dy * (L * 0.4 + 6));
+      ctx.lineTo(bx + dx * L * 0.4 - dy * 4, by + dy * L * 0.4 + dx * 4);
+      ctx.lineTo(bx + dx * L * 0.4 + dy * 4, by + dy * L * 0.4 - dx * 4);
       ctx.closePath(); ctx.fill();
-    };
-    arrow(ground, gk, 'rgba(120,220,255,0.8)', 2);
-    arrow(wind, wk, '#ffffff', 3);
-    // vela al centro
-    ctx.fillStyle = '#ffd25a';
-    ctx.beginPath(); ctx.moveTo(cx, cy - 6); ctx.lineTo(cx + 5, cy + 5); ctx.lineTo(cx, cy + 2); ctx.lineTo(cx - 5, cy + 5); ctx.closePath(); ctx.fill();
+    }
+    // scala in basso
+    // scala del cerchio tratteggiato, nell'angolo fuori dal cerchio
+    ctx.font = '700 8.5px system-ui'; ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
+    ctx.fillText(Math.round(Math.min(m, 900) * 0.5 / 10) * 10 + ' m', S - 1, S - 1);
   }
 }

@@ -1,6 +1,8 @@
-// Comandi: tastiera, mouse e dita sulle barre dei freni, gamepad.
-// Tastiera: freni progressivi (tenere = virata piu' stretta). Barre a lato dello schermo: si trascinano
-// verso il basso col mouse o col dito, e rilasciandole si torna a mani alte. Gamepad: grilletti = freni.
+// Comandi: tastiera, dita (o mouse) ai lati dello schermo, pedalina, inclinazione del telefono, gamepad.
+// Tastiera: freni progressivi (tenere = virata piu' stretta). Ai lati dello schermo: si appoggia il dito
+// dove capita e si trascina in giu' per frenare, verso il bordo per spostare anche il peso; lasciando,
+// le mani tornano su. Pedalina in basso a sinistra: si spinge in su, col lucchetto resta dov'e'.
+// Inclinazione (facoltativa): il telefono come un volante. Gamepad: grilletti = freni.
 
 const LEFT = ['ArrowLeft', 'KeyA'];
 const RIGHT = ['ArrowRight', 'KeyD'];
@@ -24,7 +26,10 @@ const PAD_ACTIONS = { 1: 'rewind', 2: 'ears', 3: 'camera', 8: 'map', 9: 'pause',
 export class Input {
   constructor() {
     this.down = new Set();
-    this.analog = { bL: 0, bR: 0, bar: 0, aL: 0, aR: 0, bB: 0 };     // barre e tasti a schermo
+    this.analog = { bL: 0, bR: 0, bar: 0, aL: 0, aR: 0, bB: 0 };     // dita, pedalina e tasti a schermo
+    this.zoneWs = { l: 0, r: 0 };                // peso spostato trascinando verso il bordo
+    this.tilt = { on: false, steer: 0, pitch: 0, ref: null, bL: 0, bR: 0, bar: 0, ws: 0 };
+    this.onTouchUse = null;
     this.pad = { bL: 0, bR: 0, bar: 0, lookX: 0, lookY: 0, ws: 0, active: false };
     this.wsKb = 0;
     this.padPrev = [];
@@ -40,7 +45,7 @@ export class Input {
       this.down.add(code);
     });
     window.addEventListener('keyup', (e) => this.down.delete(e.code));
-    window.addEventListener('blur', () => { this.down.clear(); for (const k of Object.keys(this.analog)) this.analog[k] = 0; });
+    window.addEventListener('blur', () => { this.down.clear(); for (const k of Object.keys(this.analog)) if (k !== 'bar' || !this.pedalLock) this.analog[k] = 0; this.zoneWs.l = this.zoneWs.r = 0; });
   }
 
   on(action, fn) { (this.handlers[action] ||= []).push(fn); }
@@ -67,6 +72,137 @@ export class Input {
     el.addEventListener('pointercancel', up);
     el.addEventListener('lostpointercapture', up);
     el.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  // zona del freno ai lati dello schermo: la corsa parte da dove si appoggia il dito
+  bindZone(el, which, sx) {
+    const guide = el.querySelector('.bguide'), knob = guide && guide.querySelector('b');
+    let id = null, top = 0, x0 = 0, range = 200, r = null;
+    const set = (e) => {
+      const v = Math.min(1, Math.max(0, (e.clientY - top) / range));
+      this.analog[which] = v;
+      const out = (x0 - e.clientX) * -sx - 14;            // verso il bordo, oltre una piccola tolleranza
+      this.zoneWs[sx < 0 ? 'l' : 'r'] = sx * Math.min(1, Math.max(0, out / 55));
+      if (knob) { knob.style.top = (v * range) + 'px'; knob.style.left = (e.clientX - x0) + 'px'; }
+    };
+    el.addEventListener('pointerdown', (e) => {
+      if (id !== null) return;
+      e.preventDefault(); e.stopPropagation();
+      id = e.pointerId; el.setPointerCapture(id);
+      r = el.getBoundingClientRect();
+      range = Math.max(130, Math.min(320, window.innerHeight * 0.46));
+      top = Math.max(r.top - 30, Math.min(e.clientY - 3, r.bottom - range - 4));
+      x0 = e.clientX;
+      if (guide) { guide.style.left = (x0 - r.left) + 'px'; guide.style.top = (top - r.top) + 'px'; guide.style.height = range + 'px'; }
+      el.classList.add('active');
+      set(e);
+      if (this.onTouchUse) this.onTouchUse('zone');
+    });
+    el.addEventListener('pointermove', (e) => { if (e.pointerId === id) set(e); });
+    const up = (e) => {
+      if (e.pointerId !== id) return;
+      id = null; this.analog[which] = 0; this.zoneWs[sx < 0 ? 'l' : 'r'] = 0; el.classList.remove('active');
+    };
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('lostpointercapture', up);
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  // pedalina dell'acceleratore: si spinge in su; il lucchetto (in basso a destra) la tiene dov'e'
+  bindPedal(el, view) {
+    let id = null, y0 = 0, v0 = 0;
+    const range = () => Math.max(80, Math.min(170, window.innerHeight * 0.24));
+    el.addEventListener('pointerdown', (e) => {
+      if (id !== null) return;
+      e.preventDefault(); e.stopPropagation();
+      const r = el.getBoundingClientRect();
+      if (e.clientX > r.right - r.width * 0.22 && e.clientY > r.top + r.height * 0.55) {
+        this.pedalLock = view.locked = !view.locked;
+        if (!view.locked) this.analog.bar = 0;
+        view.key = '';
+        return;
+      }
+      id = e.pointerId; el.setPointerCapture(id);
+      y0 = e.clientY; v0 = view.locked ? this.analog.bar : 0;
+      el.classList.add('active');
+      if (this.onTouchUse) this.onTouchUse('pedal');
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== id) return;
+      this.analog.bar = Math.min(1, Math.max(0, v0 + (y0 - e.clientY) / range()));
+    });
+    const up = (e) => {
+      if (e.pointerId !== id) return;
+      id = null; el.classList.remove('active');
+      if (!view.locked) this.analog.bar = 0;
+    };
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('lostpointercapture', up);
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      this.pedalLock = view.locked = true;
+      this.analog.bar = Math.min(1, Math.max(0, this.analog.bar - e.deltaY / 600));
+      view.key = '';
+    }, { passive: false });
+  }
+
+  releasePedal(view) { this.pedalLock = false; if (view) { view.locked = false; view.key = ''; } this.analog.bar = 0; }
+
+  // ------------------------------------------------------------ telefono come volante
+  // Si usa il vettore di gravita' nel piano dello schermo, rispetto a come si teneva il telefono
+  // all'inizio del volo: girarlo come un volante frena da quella parte (e sposta un po' il peso),
+  // inclinarlo verso di se' frena con tutte e due, inclinarlo via spinge l'acceleratore.
+  // Va chiamata da un tocco: su iPhone il permesso si chiede solo cosi'.
+  async enableTilt(on) {
+    const T = this.tilt;
+    if (!on) { T.on = false; T.ref = null; T.bL = T.bR = T.bar = T.ws = 0; return true; }
+    try {
+      if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+        const p = await DeviceMotionEvent.requestPermission();
+        if (p !== 'granted') return false;
+      }
+    } catch { return false; }
+    if (!this.motionBound) {
+      this.motionBound = true;
+      window.addEventListener('devicemotion', (e) => this.onMotion(e));
+    }
+    T.on = true; T.ref = null;
+    return typeof DeviceMotionEvent !== 'undefined';
+  }
+
+  recenterTilt() { this.tilt.ref = null; }
+
+  onMotion(e) {
+    const T = this.tilt;
+    const g = e.accelerationIncludingGravity;
+    if (!T.on || !g || g.x === null) return;
+    const ang = ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) * Math.PI / 180;
+    // assi dello schermo nelle coordinate del telefono
+    const ux = Math.sin(ang), uy = Math.cos(ang);            // in alto sullo schermo
+    const rx = Math.cos(ang), ry = -Math.sin(ang);           // a destra sullo schermo
+    let up = g.x * ux + g.y * uy, right = g.x * rx + g.y * ry, z = g.z || 0;
+    if (!T.ref) {
+      // stesso verso su Android e iPhone: la gravita' "in su" e' positiva
+      const s = up < 0 ? -1 : 1;
+      T.sign = s;
+      T.ref = { roll: Math.atan2(right * s, up * s), pitch: Math.atan2(z * s, Math.hypot(up, right)) };
+    }
+    const s = T.sign;
+    up *= s; right *= s; z *= s;
+    const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    const steer = wrap(Math.atan2(right, up) - T.ref.roll) * 180 / Math.PI;      // + = volante a sinistra
+    const pitch = (Math.atan2(z, Math.hypot(up, right)) - T.ref.pitch) * 180 / Math.PI;   // + = cima via da se'
+    T.steer += (steer - T.steer) * 0.35; T.pitch += (pitch - T.pitch) * 0.35;
+    const k = (v, d0, d1) => Math.min(1, Math.max(0, (Math.abs(v) - d0) / (d1 - d0)));
+    const turn = k(T.steer, 3, 32) * 0.8;
+    const sym = T.pitch < 0 ? k(T.pitch, 6, 30) * 0.75 : 0;
+    T.bL = Math.min(1, sym + (T.steer > 0 ? turn : 0));
+    T.bR = Math.min(1, sym + (T.steer < 0 ? turn : 0));
+    T.ws = (T.steer > 0 ? -1 : 1) * k(T.steer, 3, 32) * 0.6;
+    T.bar = T.pitch > 0 ? k(T.pitch, 9, 28) : 0;
   }
 
   isDown(list) { return list.some((c) => this.down.has(c)); }
@@ -110,7 +246,9 @@ export class Input {
     const r = both || (!shift && this.isDown(RIGHT));
     const wsT = shift ? (this.isDown(RIGHT) ? 1 : 0) - (this.isDown(LEFT) ? 1 : 0) : 0;
     this.wsKb += Math.max(-dt * 2.5, Math.min(dt * 2.5, wsT - this.wsKb));
-    s.ws = Math.abs(this.pad.ws) > Math.abs(this.wsKb) ? this.pad.ws : this.wsKb;
+    const tw = this.tilt.on ? this.tilt.ws : 0;
+    const zw = this.zoneWs.l + this.zoneWs.r;
+    s.ws = [this.pad.ws, this.wsKb, zw, tw].reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0);
     const bar = this.isDown(BAR);
     const ramp = (v, on, up = 0.8, dn = 2.4) => {
       if (on) return Math.min(1, (v < 0.16 ? 0.16 : v) + up * dt);
@@ -125,9 +263,10 @@ export class Input {
     const A = this.analog, P = this.pad;
     // le mani sui comandi seguono il comando, con un piccolo ritardo
     const follow = (cur, tgt) => Math.min(1, Math.max(0, cur + (tgt - cur) * (1 - Math.exp(-dt / 0.08))));
-    s.bL = follow(s.bL, Math.max(kb.bL, A.bL, P.bL));
-    s.bR = follow(s.bR, Math.max(kb.bR, A.bR, P.bR));
-    s.bar = follow(s.bar, Math.max(kb.bar, A.bar, P.bar));
+    const T = this.tilt.on ? this.tilt : { bL: 0, bR: 0, bar: 0 };
+    s.bL = follow(s.bL, Math.max(kb.bL, A.bL, P.bL, T.bL));
+    s.bR = follow(s.bR, Math.max(kb.bR, A.bR, P.bR, T.bR));
+    s.bar = follow(s.bar, Math.max(kb.bar, A.bar, P.bar, T.bar));
     // bretelle: le A si tirano di colpo (a meta'), le B si portano giu' in un secondo
     kb.aL = ramp(kb.aL || 0, this.isDown(A_L), 3, 4); kb.aR = ramp(kb.aR || 0, this.isDown(A_R), 3, 4);
     kb.bB = ramp(kb.bB || 0, this.isDown(B_B), 1.2, 3);

@@ -152,8 +152,11 @@ export class MapView {
     ctx.drawImage(this.img, ix0, iy0, ix1 - ix0, iy1 - iy0, 0, 0, W, H);
     this.drawClouds(ctx, toScreen, clouds, s);
     this.drawOverlays(ctx, toScreen, f, 1);
-    this.windArrow(ctx, 22, 22, wind);
-    ctx.fillStyle = '#fff'; ctx.font = '700 11px system-ui'; ctx.fillText('N', W - 14, 15);
+    // mappa rotonda col nord in alto: il vento e' gia' nello strumento
+    ctx.fillStyle = 'rgba(8,19,28,0.75)'; ctx.beginPath(); ctx.arc(W / 2, 11, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = '800 10px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('N', W / 2, 11.5);
+    ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
   }
 
   drawFull(f, wind, clouds) {

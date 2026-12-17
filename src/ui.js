@@ -54,6 +54,7 @@ export class Menu {
       fov: 100,
       incidents: 'real',
       coach: 'voce',
+      ctl: 'dita',
     };
     try {
       const saved = JSON.parse(localStorage.getItem('termiche.cfg') || 'null');
@@ -69,6 +70,8 @@ export class Menu {
       (v) => { this.cfg.turb = v; this.save(); onChange('turb'); });
     chips($('m-inc'), [{ value: 'off', html: 'no' }, { value: 'real', html: 'realistici' }, { value: 'severi', html: 'severi' }], this.cfg.incidents,
       (v) => { this.cfg.incidents = v; this.save(); onChange('incidents'); });
+    chips($('m-ctl'), [{ value: 'dita', html: 'dita ai lati' }, { value: 'tilt', html: 'telefono come volante' }], this.cfg.ctl,
+      (v) => { this.cfg.ctl = v; this.save(); onChange('ctl'); });
     chips($('m-coach'), [{ value: 'voce', html: 'a voce' }, { value: 'testo', html: 'solo testo' }, { value: 'off', html: 'spento' }], this.cfg.coach,
       (v) => { this.cfg.coach = v; this.save(); onChange('coach'); });
     // voce dell'istruttore: le voci migliori (naturali, neurali) per prime
@@ -91,8 +94,8 @@ export class Menu {
   }
 
   save() {
-    const { takeoff, launch, wing, minutes, date, terrain, turb, fov, incidents, coach } = this.cfg;
-    localStorage.setItem('termiche.cfg', JSON.stringify({ takeoff, launch, wing, minutes, date, terrain, turb, fov, incidents, coach }));
+    const { takeoff, launch, wing, minutes, date, terrain, turb, fov, incidents, coach, ctl } = this.cfg;
+    localStorage.setItem('termiche.cfg', JSON.stringify({ takeoff, launch, wing, minutes, date, terrain, turb, fov, incidents, coach, ctl }));
   }
 
   setWorldNote(html) { $('m-world').innerHTML = html; }
@@ -228,7 +231,7 @@ function drawProfile(canvas, f, terrain) {
   ctx.beginPath(); ctx.moveTo(X(0), Y(0));
   tr.forEach((p, i) => ctx.lineTo(X(p.t), Y(ground[i])));
   ctx.lineTo(X(T), Y(0)); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = '#ffd25a'; ctx.lineWidth = 2;
+  ctx.strokeStyle = '#34d1bf'; ctx.lineWidth = 2;
   ctx.beginPath();
   tr.forEach((p, i) => (i ? ctx.lineTo(X(p.t), Y(p.z)) : ctx.moveTo(X(p.t), Y(p.z))));
   ctx.stroke();

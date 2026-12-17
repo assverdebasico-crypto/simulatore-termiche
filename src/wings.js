@@ -188,7 +188,7 @@ export function drawPolar(canvas, w) {
   ctx.lineTo(X(vx1), Y((vx1 / 3.6) / bg.ld));
   ctx.stroke();
   ctx.setLineDash([]);
-  ctx.strokeStyle = '#ffd25a';
+  ctx.strokeStyle = '#34d1bf';
   ctx.lineWidth = 2;
   ctx.beginPath();
   for (let v = w.vmin; v <= w.vmax + 1e-6; v += 0.05) {

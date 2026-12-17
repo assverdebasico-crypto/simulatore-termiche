@@ -50,7 +50,7 @@ await page.evaluate(() => {
   sc.beginManeuver();
   S.st.speed = 3;
 });
-await page.waitForTimeout(6000);
+await page.waitForTimeout(+(process.env.MID || 6000));
 await page.screenshot({ path: `${out}_${which}_${mode}_mid.png` });
 const st0 = await page.evaluate(() => { const f = window.__sim.flight; return { t: f.t, mode: f.mode, phi: f.phi * 57.3, z: f.z, st: window.__sim.st.mode, trial: !!window.__sim.st.trial }; });
 console.log('metà', JSON.stringify(st0));

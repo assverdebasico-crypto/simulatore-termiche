@@ -28,7 +28,7 @@ import { loadBuildings, buildBuildingMeshes } from './buildings.js';
 import { Instructor } from './instructor.js';
 import { School, ZONE } from './school.js';
 
-const VERSION = 'tappa 3½ · v3.5';
+const VERSION = 'tappa 3¾ · v3.6';
 const INC = { off: 0, real: 1, severi: 1.5 };
 const SPEEDS = [1, 2, 4, 8, 16, 32];
 const TURB = { off: 0, real: 1, forte: 1.6 };
@@ -221,6 +221,15 @@ async function main() {
     if (what === 'incidents') flight.incidents = INC[c.incidents] ?? 1;
     if (what === 'coach') coach.setMode(c.coach);
     if (what === 'fov') rig.setHFov(c.fov);
+    if (what === 'ctl') {
+      input.enableTilt(c.ctl === 'tilt').then((ok) => {
+        if (!ok && c.ctl === 'tilt') {
+          c.ctl = 'dita'; menu.save();
+          [...$('m-ctl').children].forEach((b, i) => b.classList.toggle('on', i === 0));
+          menu.setWorldNote('Questo telefono non dà accesso al sensore di inclinazione: restano le dita ai lati.');
+        }
+      });
+    }
   };
 
   // ------------------------------------------------------------ satellite ed edifici (dal browser)
@@ -294,6 +303,7 @@ async function main() {
 
   const startFlight = (cfg) => {
     if (school && school.active) school.exit(true);
+    if (isTouch && cfg.ctl === 'tilt' && !input.tilt.on) input.enableTilt(true);
     st.trial = null; st.trialDone = false; flight.atmo = atmo;
     vario.start();
     setSpeed(1, true);
@@ -307,7 +317,8 @@ async function main() {
     coach.reset();
     coach.setMode(menu.cfg.coach);
     // zona di stallo delle barre: dipende dalla corsa dei freni della vela
-    document.querySelectorAll('.cbar .stallz').forEach((el) => { el.style.top = Math.round(wing.dyn.bStall * 100) + '%'; });
+    hud.setStall(wing.dyn.bStall);
+    input.recenterTilt();
     cockpit.reset();
     rig.mode = 'dietro'; rig.yawOff = 0; rig.pitchOff = 0; rig.snap();
     menu.show(false);
@@ -328,6 +339,21 @@ async function main() {
       if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
     }
     hud.toast(`${menu.takeoff.name} · ${wing.label} · decollo verso ${compass(menu.heading)}`, 'info', 3000);
+    flightHint();
+  };
+  // come si comanda la vela: lo si ricorda nei primi voli, poi basta
+  const flightHint = () => {
+    let n = 0;
+    try { n = +(localStorage.getItem('termiche.hints') || 0); } catch { /* niente */ }
+    if (n >= 4) return;
+    try { localStorage.setItem('termiche.hints', String(n + 1)); } catch { /* niente */ }
+    const tilt = input.tilt.on;
+    setTimeout(() => {
+      if (st.mode !== 'flight') return;
+      hud.hint(tilt ? 'gira il telefono come un volante per virare, verso di te per frenare'
+        : isTouch ? 'dito ai lati e giù per frenare, verso il bordo per spostare il peso · pedalina in basso per accelerare'
+          : 'frecce o A D per i freni, W per l\'acceleratore · oppure trascina col mouse ai lati', 7000);
+    }, 3200);
   };
 
   const toMenu = () => {
@@ -385,9 +411,10 @@ async function main() {
   };
   input.on('timeFwd', () => shiftTime(15));
   input.on('timeBack', () => shiftTime(-15));
-  input.bindBar($('c-left'), 'bL', 'down');
-  input.bindBar($('c-right'), 'bR', 'down');
-  input.bindBar($('c-acc'), 'bar', 'up');
+  input.bindZone($('z-l'), 'bL', -1);
+  input.bindZone($('z-r'), 'bR', 1);
+  input.bindPedal($('c-acc'), hud.pilot);
+  input.onTouchUse = () => hud.hideHint();
   input.on('rewind', rewind);
   input.on('faster', () => stepSpeed(1));
   input.on('slower', () => stepSpeed(-1));
@@ -406,9 +433,22 @@ async function main() {
     hud.toast(on ? 'zone turbolente a 8 m dal suolo: gialle moderate, rosse forti' : 'zone turbolente nascoste', 'info', 2200);
   });
   $('h-rew').onclick = rewind; $('t-rew').onclick = rewind; $('d-rew').onclick = rewind;
-  $('h-slow').onclick = () => stepSpeed(-1);
-  $('h-fast').onclick = () => stepSpeed(1);
-  $('h-speed').onclick = () => { if (st.mode === 'flight') setSpeed(1); };
+  // un solo tasto per il tempo: ogni tocco raddoppia (fino a ×16), poi torna a ×1; tocco lungo = ×1
+  {
+    const sb = $('h-speed');
+    let pressT = 0, longT = 0, wasLong = false;
+    sb.addEventListener('pointerdown', () => {
+      pressT = performance.now(); wasLong = false;
+      clearTimeout(longT);
+      longT = setTimeout(() => { wasLong = true; if (st.mode === 'flight') setSpeed(1); }, 550);
+    });
+    sb.addEventListener('pointerup', () => clearTimeout(longT));
+    sb.addEventListener('pointerleave', () => clearTimeout(longT));
+    sb.onclick = () => {
+      if (wasLong || st.mode !== 'flight') return;
+      if (st.speed >= 16) setSpeed(1); else stepSpeed(1);
+    };
+  }
   $('t-pause').onclick = () => setPause(!st.paused);
   $('t-cam').onclick = () => hud.toast(MODE_LABEL[rig.cycle()], 'info', 1200);
   $('t-map').onclick = () => map.toggleFull();
@@ -478,6 +518,7 @@ async function main() {
       coach.reset(); coach.hide();
     },
     onExit: () => {
+      document.body.classList.remove('scdemo');
       st.trial = null; st.trialDone = false; flight.atmo = atmo;
       $('labels').classList.remove('hidden');
       ensureGlider(WINGS[menu.cfg.wing]);
@@ -495,7 +536,7 @@ async function main() {
       flight.incidents = INC[menu.cfg.incidents] ?? 1;
       flight.seed = (Date.now() % 2147483646) + 1;
       coach.reset(); coach.setMode(menu.cfg.coach);
-      document.querySelectorAll('.cbar .stallz').forEach((el) => { el.style.top = Math.round(wing.dyn.bStall * 100) + '%'; });
+      hud.setStall(wing.dyn.bStall); input.recenterTilt();
       cockpit.reset(); rig.mode = 'dietro'; rig.yawOff = 0; rig.pitchOff = 0; rig.dist = 24; rig.snap();
       hideDebrief(); showPause(false); map.toggleFull(false);
       $('touch').classList.toggle('hidden', !isTouch);
@@ -507,6 +548,7 @@ async function main() {
     },
     // durante il trasferimento la strumentazione di volo; durante la manovra solo comandi e spartito
     setTrialHud: (transfer) => {
+      document.body.classList.remove('scdemo');
       hud.show(transfer); cockpit.show(transfer); map.toggleMini(transfer);
       hud.ctrls.classList.remove('hidden');
       if (!transfer) setSpeed(1, true);
@@ -515,6 +557,13 @@ async function main() {
       st.trial = null; st.trialDone = false; flight.atmo = atmo;
       setSpeed(1, true); input.enabled = false; showFlightUi(false); hud.ctrls.classList.add('hidden'); $('touch').classList.add('hidden');
       st.mode = 'school'; st.paused = false; coach.hide();
+    },
+    setGhost: (g) => hud.setGhost(g),
+    showPilot: (inp, stall) => {
+      if (!inp) { document.body.classList.remove('scdemo'); hud.ctrls.classList.add('hidden'); return; }
+      if (!document.body.classList.contains('scdemo')) { document.body.classList.add('scdemo'); hud.setStall(stall); hud.setGhost(null); }
+      hud.ctrls.classList.remove('hidden');
+      hud.controls(inp, inp.ears);
     },
     pauseTrial: (on) => { st.trialDone = on; st.paused = on; vario.setPaused(on); input.enabled = !on; },
     setTrialSpeed: (k) => { st.speed = k; },
@@ -612,7 +661,7 @@ async function main() {
       }
     }
     // comandi a schermo (guanti sulle maniglie)
-    if (st.mode === 'flight') hud.controls(flight.input || inp);
+    if (st.mode === 'flight') hud.controls(flight.input || inp, flight.earsOn);
     wakes.update(st.mode === 'menu' || st.mode === 'school' ? menu.takeoff.x : flight.x, st.mode === 'menu' || st.mode === 'school' ? menu.takeoff.y : flight.y);
 
     sky.update(dt, camera);
@@ -645,9 +694,9 @@ async function main() {
           cravatta: [`cravatta ${flight.cravL ? 'sx' : 'dx'}`, 'bad'], frontale: ['frontale', 'bad'], stallo: ['stallo', 'bad'],
           paracadutale: ['stallo paracadutale', 'bad'], vite: [`vite ${flight.spin < 0 ? 'sx' : 'dx'}`, 'bad'], emergenza: [flight.reserve === 2 ? 'emergenza aperta' : 'emergenza…', 'bad'],
         }[md];
-        if (lab) { chip.textContent = lab[0]; chip.className = 'wingchip on ' + lab[1]; }
-        else if (flight.n > 1.6) { chip.textContent = flight.n.toFixed(1) + ' g'; chip.className = 'wingchip on warn'; }
-        else chip.className = 'wingchip';
+        if (lab) { chip.textContent = lab[0]; chip.className = 'wst on' + (lab[1] === 'bad' ? ' blink' : ''); }
+        else if (flight.n > 1.6) { chip.textContent = flight.n.toFixed(1) + ' g'; chip.className = 'wst on'; }
+        else { chip.textContent = flight.earsOn ? 'orecchie' : ''; chip.className = 'wst'; }
       }
       if (mapTimer <= 0) {
         mapTimer = 0.25;

@@ -630,6 +630,8 @@ export class School {
     this.trailsFor(this.view);
     this.score.draw(this.t);
     this.readout(pose);
+    // il pilota a specchio fa quello che dice lo spartito
+    ctx.showPilot({ bL: fr.bL, bR: fr.bR, bar: fr.bar, ws: fr.ws, aL: fr.aL, aR: fr.aR, bB: fr.bB, ears: !!fr.earsOn }, WINGS[this.rec.wing].dyn.bStall);
     const ph = this.rec.phases.filter((p) => p.t <= this.t + 1e-6).pop();
     $('sc-phase').textContent = ph ? ph.label : '';
     ctx.vario.setRate(0);
@@ -722,7 +724,7 @@ export class School {
   setTransfer(on) {
     $('school').classList.toggle('transfer', on);
     this.ctx.setTrialHud(on);
-    if (on) { this.viewOffset(false); document.querySelectorAll('.cbar .ghost').forEach((g) => g.classList.add('hidden')); }
+    if (on) { this.viewOffset(false); this.ctx.setGhost(null); }
     this.syncButtons();
   }
 
@@ -762,7 +764,6 @@ export class School {
     this.ghost = new GliderMesh(WINGS[L.wing], { ghost: true });
     this.ctx.scene.add(this.ghost.root);
     this.ctx.coach.school = { mute: new Set(L.mute || []) };
-    document.querySelectorAll('.cbar .ghost').forEach((g) => g.classList.remove('hidden'));
     this.trailAll.setFrames(man.frames.map((x) => this.xfFrame(x)));
     this.showTrails(true); this.trailNow.line.visible = false;
     this.trailUser.clear(); this.trailUser.line.visible = true;
@@ -829,13 +830,8 @@ export class School {
     this.ghost.update(this.pose);
     this.ghost.root.visible = t <= dur;
     const ahead = sampleRec(man, Math.min(t + 0.25, dur));
-    const setG = (id, v) => { $(id).style.setProperty('--v', v.toFixed(3)); };
     const inp = f.input || {};
-    setG('g-l', ahead.bL); setG('g-r', ahead.bR);
-    $('g-a').style.bottom = `calc(${(ahead.bar * 100).toFixed(1)}% - 3px)`;
-    $('g-l').classList.toggle('ok', Math.abs(inp.bL - ahead.bL) < 0.12);
-    $('g-r').classList.toggle('ok', Math.abs(inp.bR - ahead.bR) < 0.12);
-    $('g-a').classList.toggle('ok', Math.abs((inp.bar || 0) - ahead.bar) < 0.15);
+    this.ctx.setGhost(t <= dur ? { bL: ahead.bL, bR: ahead.bR, bar: ahead.bar, ws: ahead.ws, aL: ahead.aL, aR: ahead.aR, bB: ahead.bB, ears: !!ahead.earsOn } : null);
     // promemoria per peso, bretelle e orecchie
     const todo = [];
     if (Math.abs(ahead.ws) > 0.3) todo.push(`peso ${ahead.ws > 0 ? 'a destra' : 'a sinistra'}${Math.abs((inp.ws || 0) - ahead.ws) < 0.35 ? ' ✓' : ''}`);
@@ -955,7 +951,7 @@ export class School {
     this.trailUser.line.visible = false;
     $('sc-todo').textContent = '';
     $('school').classList.remove('transfer');
-    document.querySelectorAll('.cbar .ghost').forEach((g) => g.classList.add('hidden'));
+    this.ctx.setGhost(null);
     this.ctx.endTrialFlight();
     this.syncButtons();
   }

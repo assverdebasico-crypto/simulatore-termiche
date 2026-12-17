@@ -4,6 +4,25 @@ import { DEG } from './util.js';
 import { tabAt } from './wings.js';
 import { Voice } from './voice.js';
 
+// "clic" della radio prima di ogni messaggio: un soffio di rumore filtrato, appena udibile
+let actx = null, noiseBuf = null;
+function radioClick() {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    if (!noiseBuf) {
+      noiseBuf = actx.createBuffer(1, Math.round(actx.sampleRate * 0.16), actx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 1.5);
+    }
+    const src = actx.createBufferSource(); src.buffer = noiseBuf;
+    const bp = actx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1900; bp.Q.value = 1.4;
+    const g = actx.createGain(); g.gain.value = 0.06;
+    src.connect(bp).connect(g).connect(actx.destination);
+    src.start();
+  } catch { /* niente audio */ }
+}
+
 const sideName = (s) => (s < 0 ? 'sinistra' : 'destra');
 const brakeName = (s) => (s < 0 ? 'sinistro' : 'destro');
 
@@ -41,6 +60,7 @@ export class Instructor {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.hide(), (this.cur.until - now) * 1000 + 600);
     if (this.mode === 'voce') {
+      if (!Voice.speaking() || prio >= 7) radioClick();
       // i messaggi urgenti interrompono quello in corso; gli altri aspettano che finisca
       if (prio >= 7 || !Voice.speaking()) Voice.speak(text, { urgent: prio >= 8 });
     }
